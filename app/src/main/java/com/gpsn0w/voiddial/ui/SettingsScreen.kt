@@ -240,7 +240,7 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
 }
 
 @Composable
-private fun SettingRow(title: String, subtitle: String?, onClick: () -> Unit) {
+internal fun SettingRow(title: String, subtitle: String?, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp)) {
         Text(title, style = MaterialTheme.typography.bodyLarge, color = VD.Text)
         if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = VD.Muted)

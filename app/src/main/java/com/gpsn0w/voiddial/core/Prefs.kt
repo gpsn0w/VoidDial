@@ -28,6 +28,10 @@ class Prefs(ctx: Context) {
     var screenMode by IntPref("screen_mode", 0)
     var screenDelaySec by IntPref("screen_delay", 3)
     var greeting by StrPref("greeting", "")
+    /** Fake call: what the "caller" says after you answer. 0 nothing, 1 typed text, 2 audio file. */
+    var fakeVoice by IntPref("fake_voice", 0)
+    var fakeVoiceText by StrPref("fake_voice_text", "")
+    var fakeVoiceFile by StrPref("fake_voice_file", "")
     var ttsVoice by StrPref("tts_voice", "")
     /** User's own quick phrases, one per line (empty = built-in set). */
     var phrases by StrPref("phrases", "")

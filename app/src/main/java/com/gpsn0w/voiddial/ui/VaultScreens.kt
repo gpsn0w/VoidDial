@@ -73,6 +73,7 @@ import com.gpsn0w.voiddial.core.PrivateLogEntry
 import com.gpsn0w.voiddial.core.RecordingInfo
 import com.gpsn0w.voiddial.core.Vault
 import com.gpsn0w.voiddial.fake.FakeCall
+import com.gpsn0w.voiddial.assist.VoiceAssistant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -265,6 +266,21 @@ fun ToolsTab(vault: Vault) {
     var name by remember { mutableStateOf(prefs.lastFakeName.ifEmpty { tr("Mom", "Мама") }) }
     var number by remember { mutableStateOf(prefs.lastFakeNumber) }
     var delaySec by remember { mutableIntStateOf(10) }
+    var voiceMode by remember { mutableIntStateOf(prefs.fakeVoice) }
+    var voiceText by remember { mutableStateOf(prefs.fakeVoiceText) }
+    var voiceFile by remember { mutableStateOf(prefs.fakeVoiceFile) }
+    var voiceErr by remember { mutableStateOf<String?>(null) }
+    val pickAudio = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        // Copy it in, so the fake call still works if the original is moved or deleted.
+        val ok = runCatching {
+            ctx.contentResolver.openInputStream(uri)!!.use { i -> java.io.File(ctx.noBackupFilesDir, "fake_voice.audio").outputStream().use { i.copyTo(it) } }
+        }.isSuccess
+        if (ok) {
+            val n = runCatching { ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null } }.getOrNull()
+            voiceFile = n ?: tr("Audio file", "Аудио файл"); prefs.fakeVoiceFile = voiceFile
+        } else Toast.makeText(ctx, tr("Couldn't read that file", "Файлът не може да се прочете"), Toast.LENGTH_SHORT).show()
+    }
 
     var blockHidden by remember { mutableStateOf(prefs.blockHidden) }
     var blockUnknown by remember { mutableStateOf(prefs.blockUnknown) }
@@ -291,9 +307,43 @@ fun ToolsTab(vault: Vault) {
                     )
                 }
             }
+            Spacer(Modifier.height(14.dp))
+            Text(tr("When you answer, the caller…", "Когато вдигнеш, отсреща…"), style = MaterialTheme.typography.labelMedium, color = VD.Muted)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0 to tr("Is silent", "Мълчи"), 1 to tr("Says text", "Казва текст"), 2 to tr("Plays audio", "Пуска аудио")).forEach { (m, l) ->
+                    FilterChip(
+                        selected = voiceMode == m, onClick = { voiceMode = m; prefs.fakeVoice = m }, label = { Text(l) },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = VD.Accent.copy(alpha = 0.2f), selectedLabelColor = VD.Text)
+                    )
+                }
+            }
+            if (voiceMode == 1) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    voiceText, { voiceText = it; voiceErr = null },
+                    label = { Text(tr("What the caller says", "Какво казва обаждащият се")) },
+                    placeholder = { Text(tr("Hi, where are you?\nCome home right now, it's urgent.", "Ало, къде си?\nЕла веднага, спешно е.")) },
+                    supportingText = { Text(voiceErr ?: tr("Each line is a sentence, with a pause after it so you can \"answer\".", "Всеки ред е изречение, след него има пауза, за да \"отговориш\"."), color = if (voiceErr != null) VD.Red else VD.Muted) },
+                    minLines = 3, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
+                )
+                TextButton(onClick = {
+                    val bad = VoiceAssistant.blockedWord(ctx, voiceText)
+                    if (bad != null) voiceErr = tr("Not allowed: \"$bad\"", "Не е позволено: \"$bad\"")
+                    else { prefs.fakeVoiceText = voiceText; VoiceAssistant.speak(ctx, voiceText.lines().firstOrNull { it.isNotBlank() } ?: tr("Hello?", "Ало?"), log = false) }
+                }) { Text(tr("Save & listen", "Запази и чуй")) }
+            }
+            if (voiceMode == 2) {
+                Spacer(Modifier.height(8.dp))
+                SettingRow(tr("Audio file", "Аудио файл"), voiceFile.ifEmpty { tr("Tap to choose (mp3, m4a, ogg, wav…)", "Докосни за избор (mp3, m4a, ogg, wav…)") }) { pickAudio.launch(arrayOf("audio/*")) }
+            }
             Spacer(Modifier.height(16.dp))
             PrimaryButton(if (delaySec == 0) tr("Ring now", "Звънни сега") else tr("Schedule call", "Насрочи обаждане")) {
                 prefs.lastFakeName = name; prefs.lastFakeNumber = number
+                if (voiceMode == 1) {
+                    VoiceAssistant.blockedWord(ctx, voiceText)?.let { voiceErr = tr("Not allowed: \"$it\"", "Не е позволено: \"$it\""); return@PrimaryButton }
+                    prefs.fakeVoiceText = voiceText
+                }
                 FakeCall.schedule(ctx, name, number, delaySec)
                 if (delaySec > 0) {
                     val wait = if (delaySec >= 60) "${delaySec / 60} " + tr("min", "мин") else "$delaySec " + tr("s", "сек")

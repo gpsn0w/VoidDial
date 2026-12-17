@@ -94,7 +94,7 @@ object VoiceAssistant {
             // Phones differ in which stream their echo canceller removes from the uplink, so the
             // stream is selectable. Alarm is the default: never muted in a call, always on the speaker.
             val inCall = com.gpsn0w.voiddial.call.CallManager.calls.value.isNotEmpty()
-            val route = if (inCall) appCtx?.let { Prefs(it).audioRoute } ?: 0 else 2
+            val route = if (fakeCallAudio) 1 else if (inCall) appCtx?.let { Prefs(it).audioRoute } ?: 0 else 2
             val (usage, stream) = when (route) {
                 1 -> AudioAttributes.USAGE_VOICE_COMMUNICATION to android.media.AudioManager.STREAM_VOICE_CALL
                 2 -> AudioAttributes.USAGE_MEDIA to android.media.AudioManager.STREAM_MUSIC
@@ -103,7 +103,7 @@ object VoiceAssistant {
             }
             mp.setAudioAttributes(AudioAttributes.Builder().setUsage(usage)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-            if (inCall) appCtx?.getSystemService(android.media.AudioManager::class.java)?.let { am ->
+            if (inCall && !fakeCallAudio) appCtx?.getSystemService(android.media.AudioManager::class.java)?.let { am ->
                 // Full volume: the microphone has to pick it up clearly.
                 runCatching { am.setStreamVolume(stream, am.getStreamMaxVolume(stream), 0) }
             }
@@ -153,13 +153,16 @@ object VoiceAssistant {
     }
 
     /** Speaks [text]; the recognizer pauses meanwhile so we never transcribe ourselves. */
-    fun speak(ctx: Context, text: String, then: (() -> Unit)? = null) {
+    /** Set by the fake call: play like a phone call (earpiece / speaker chosen by the screen). */
+    @Volatile var fakeCallAudio = false
+
+    fun speak(ctx: Context, text: String, then: (() -> Unit)? = null, log: Boolean = true) {
         if (text.isBlank()) return
         init(ctx)
         if (_ready.value) applyVoice(ctx)
         stopRecognizer()
         afterSpeak = then
-        _transcript.value = _transcript.value + Line(false, text)
+        if (log) _transcript.value = _transcript.value + Line(false, text)
         _speaking.value = true
         queue.addLast(text)
         if (_ready.value) pump()

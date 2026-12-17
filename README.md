@@ -10,7 +10,7 @@ Download `VoidDial-x.y.z.apk` from [Releases](https://github.com/gpsn0w/VoidDial
 - **Encrypted vault.** Recordings, private contacts, private call history and security events are sealed with an RSA-3072 public key (AES-256-GCM per item). They can be *written* while locked but only *read* after unlock.
 - **Hardware binding.** The vault header is wrapped by a non-exportable Android Keystore key (StrongBox/TEE), so copied files cannot be brute-forced off the device.
 - **Call recording.** Manual or auto (private contacts / all calls). Tries true two-way `VOICE_CALL`, falls back to the mic with optional speaker so both sides are captured (the only no-root option on stock Android).
-- **Fake call.** Now or in 10 s – 5 min; wakes the screen and looks like a real VoidDial call.
+- **Fake call.** Now or in 10 s – 5 min; wakes the screen and looks like a real VoidDial call. When you answer, the "caller" can stay silent, speak text you typed (one sentence per line, with pauses) or play an audio file — through the earpiece, or the speaker if you turn it on.
 - **Ghost calls.** Moves calls out of the system call log into the encrypted vault (private contacts or all calls). Optional auto-purge of the system log.
 - **Call blocking.** Hidden numbers, unknown callers, prefixes, encrypted blocklist. Blocked calls skip the system log.
 - **Private contacts** kept outside the system address book. While locked, the app recognises them only through keyed HMAC tags and shows them as "Private contact".

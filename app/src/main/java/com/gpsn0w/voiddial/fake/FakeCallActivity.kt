@@ -26,6 +26,9 @@ import com.gpsn0w.voiddial.ui.VoidTheme
 import com.gpsn0w.voiddial.ui.fmtDuration
 import com.gpsn0w.voiddial.ui.harden
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
+import com.gpsn0w.voiddial.assist.VoiceAssistant
 
 /** Visually identical to a real incoming call in VoidDial. Nothing touches the telephony stack. */
 class FakeCallActivity : ComponentActivity() {
@@ -56,13 +59,68 @@ class FakeCallActivity : ComponentActivity() {
                     isPrivate = false,
                     ringing = answeredAt == 0L,
                     controls = controls,
-                    onAnswer = { stopRinging(); answeredAt = System.currentTimeMillis() },
+                    onAnswer = { stopRinging(); answeredAt = System.currentTimeMillis(); startVoice() },
                     onDecline = { stopRinging(); finishAndRemoveTask() },
                     onMute = { controls = controls.copy(muted = !controls.muted) },
-                    onSpeaker = { controls = controls.copy(speaker = !controls.speaker) },
+                    onSpeaker = { controls = controls.copy(speaker = !controls.speaker); route(controls.speaker) },
                     onHold = { controls = controls.copy(held = !controls.held) },
                 )
             }
+        }
+    }
+
+    // ------------------------------------------------------------------ the caller's "voice"
+    private var player: android.media.MediaPlayer? = null
+    private var voiceJob: kotlinx.coroutines.Job? = null
+
+    /** Earpiece like a real call; loudspeaker when the speaker button is on. */
+    private fun route(speaker: Boolean) = runCatching {
+        val am = getSystemService(android.media.AudioManager::class.java)
+        am.mode = android.media.AudioManager.MODE_IN_COMMUNICATION
+        if (Build.VERSION.SDK_INT >= 31) {
+            val type = if (speaker) android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER else android.media.AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+            am.availableCommunicationDevices.firstOrNull { it.type == type }?.let { am.setCommunicationDevice(it) }
+        } else @Suppress("DEPRECATION") { am.isSpeakerphoneOn = speaker }
+    }
+
+    private fun startVoice() {
+        val p = com.gpsn0w.voiddial.core.Prefs(this)
+        route(false)
+        voiceJob = lifecycleScope.launch {
+            delay(1200) // like the other side taking a breath
+            when (p.fakeVoice) {
+                1 -> {
+                    val lines = p.fakeVoiceText.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                    VoiceAssistant.fakeCallAudio = true
+                    for (line in lines) {
+                        kotlinx.coroutines.suspendCancellableCoroutine<Unit> { c ->
+                            VoiceAssistant.speak(this@FakeCallActivity, line, then = { if (c.isActive) c.resumeWith(Result.success(Unit)) }, log = false)
+                        }
+                        delay(2500) // pause as if you answered
+                    }
+                }
+                2 -> {
+                    val f = java.io.File(noBackupFilesDir, "fake_voice.audio")
+                    if (f.exists()) runCatching {
+                        player = android.media.MediaPlayer().apply {
+                            setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                            setDataSource(f.path); prepare(); start()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun stopVoice() {
+        voiceJob?.cancel(); voiceJob = null
+        if (VoiceAssistant.fakeCallAudio) { VoiceAssistant.stopSpeaking(); VoiceAssistant.fakeCallAudio = false }
+        player?.let { runCatching { it.stop() }; it.release() }; player = null
+        runCatching {
+            val am = getSystemService(android.media.AudioManager::class.java)
+            if (Build.VERSION.SDK_INT >= 31) am.clearCommunicationDevice()
+            am.mode = android.media.AudioManager.MODE_NORMAL
         }
     }
 
@@ -89,5 +147,5 @@ class FakeCallActivity : ComponentActivity() {
         runCatching { vibrator?.cancel() }
     }
 
-    override fun onDestroy() { stopRinging(); super.onDestroy() }
+    override fun onDestroy() { stopRinging(); stopVoice(); super.onDestroy() }
 }
