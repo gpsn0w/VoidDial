@@ -4,6 +4,7 @@ import com.gpsn0w.voiddial.core.tr
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -62,11 +63,13 @@ import kotlinx.coroutines.withContext
 
 @Composable
 private fun BrandHeader(subtitle: String) {
+    // Same mark as the launcher icon.
     Box(
-        Modifier.size(84.dp).clip(CircleShape)
-            .background(Brush.linearGradient(listOf(VD.Accent, Color(0xFF1E3A8A)))),
+        Modifier.size(92.dp).clip(RoundedCornerShape(28.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF123F2C), Color(0xFF05120D))))
+            .border(1.dp, VD.Accent.copy(alpha = 0.25f), RoundedCornerShape(28.dp)),
         contentAlignment = Alignment.Center
-    ) { Icon(VIcons.Shield, null, tint = Color.White, modifier = Modifier.size(40.dp)) }
+    ) { androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(com.gpsn0w.voiddial.R.drawable.ic_launcher_foreground), null, Modifier.size(140.dp)) }
     Spacer(Modifier.height(20.dp))
     Text("VoidDial", style = MaterialTheme.typography.headlineMedium, color = VD.Text)
     Spacer(Modifier.height(6.dp))
@@ -96,10 +99,10 @@ fun PrimaryButton(text: String, enabled: Boolean = true, busy: Boolean = false, 
     Button(
         onClick = onClick, enabled = enabled && !busy,
         shape = RoundedCornerShape(16.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = VD.Accent, disabledContainerColor = VD.Surface2),
+        colors = ButtonDefaults.buttonColors(containerColor = VD.Accent, contentColor = VD.OnAccent, disabledContainerColor = VD.Surface2, disabledContentColor = VD.Muted),
         modifier = Modifier.fillMaxWidth().height(54.dp)
     ) {
-        if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
+        if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = VD.OnAccent, strokeWidth = 2.dp)
         else Text(text, style = MaterialTheme.typography.titleMedium)
     }
 }

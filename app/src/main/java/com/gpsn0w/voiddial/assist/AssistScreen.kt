@@ -197,7 +197,7 @@ fun AssistScreen(
                 contentAlignment = Alignment.Center
             ) {
                 IconButton(onClick = { send(text) }, enabled = text.isNotBlank()) {
-                    Icon(VIcons.Send, tr("Speak", "Изговори"), tint = VD.Text)
+                    Icon(VIcons.Send, tr("Speak", "Изговори"), tint = if (text.isBlank()) VD.Muted else VD.OnAccent)
                 }
             }
         }
@@ -233,7 +233,7 @@ private fun Bubble(text: String, fromCaller: Boolean, faded: Boolean) {
             Box(
                 Modifier.widthIn(max = 300.dp).alpha(if (faded) 0.6f else 1f)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(if (fromCaller) VD.Surface2 else VD.Accent.copy(alpha = 0.85f))
+                    .background(if (fromCaller) VD.Surface2 else VD.AccentDeep)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) { Text(text, style = MaterialTheme.typography.bodyLarge, color = VD.Text) }
         }

@@ -50,13 +50,13 @@ fun Activity.harden() {
 }
 
 private val avatarPalette = listOf(
-    Color(0xFF3B82F6), Color(0xFF8B5CF6), Color(0xFF14B8A6), Color(0xFFF97316),
-    Color(0xFFEC4899), Color(0xFF22C55E), Color(0xFF6366F1), Color(0xFFEAB308),
+    Color(0xFF2F7D63), Color(0xFF3E6B8A), Color(0xFF6B5B95), Color(0xFF8A6A3E),
+    Color(0xFF8A4D5E), Color(0xFF3F7A4A), Color(0xFF4A5A8A), Color(0xFF7A7340),
 )
 
 @Composable
 fun Avatar(label: String, size: Dp = 44.dp, private: Boolean = false) {
-    val c = if (private) VD.Accent else avatarPalette[(label.hashCode() and 0x7fffffff) % avatarPalette.size]
+    val c = if (private) VD.AccentDeep else avatarPalette[(label.hashCode() and 0x7fffffff) % avatarPalette.size]
     val initial = label.trim().firstOrNull { it.isLetter() }?.uppercaseChar()
     Box(
         Modifier.size(size).clip(CircleShape)

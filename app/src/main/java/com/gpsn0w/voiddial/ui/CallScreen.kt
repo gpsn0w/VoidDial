@@ -76,7 +76,7 @@ fun CallScreen(
 
     Box(
         Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(Color(0xFF111827), VD.Bg, VD.Bg))
+            Brush.verticalGradient(listOf(Color(0xFF0C1F17), VD.Bg, VD.Bg))
         )
     ) {
         Column(

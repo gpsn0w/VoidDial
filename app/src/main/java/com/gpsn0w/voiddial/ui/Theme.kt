@@ -10,21 +10,26 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 object VD {
-    val Bg = Color(0xFF0B0D10)
-    val Surface = Color(0xFF14171C)
-    val Surface2 = Color(0xFF1C2027)
-    val Outline = Color(0xFF2A2F38)
-    val Accent = Color(0xFF4F8CFF)
-    val Text = Color(0xFFE8ECF2)
-    val Muted = Color(0xFF8A93A3)
+    // Deep graphite with a green tint + mint/emerald accent.
+    val Bg = Color(0xFF080B0A)
+    val Surface = Color(0xFF101614)
+    val Surface2 = Color(0xFF17201C)
+    val Outline = Color(0xFF243029)
+    val Accent = Color(0xFF3DDC97)
+    /** Text/icons placed on a filled Accent surface. */
+    val OnAccent = Color(0xFF03140C)
+    /** Darker emerald for large filled areas (bubbles, avatars, gradients). */
+    val AccentDeep = Color(0xFF0F5C3F)
+    val Text = Color(0xFFE7EEEA)
+    val Muted = Color(0xFF8A9A92)
     val Green = Color(0xFF22C55E)
     val Red = Color(0xFFEF4444)
     val Amber = Color(0xFFF59E0B)
 }
 
 private val scheme = darkColorScheme(
-    primary = VD.Accent, onPrimary = Color.White,
-    primaryContainer = Color(0xFF1E3A6E), onPrimaryContainer = VD.Text,
+    primary = VD.Accent, onPrimary = VD.OnAccent,
+    primaryContainer = VD.AccentDeep, onPrimaryContainer = VD.Text,
     secondary = VD.Muted, onSecondary = VD.Bg,
     background = VD.Bg, onBackground = VD.Text,
     surface = VD.Bg, onSurface = VD.Text,

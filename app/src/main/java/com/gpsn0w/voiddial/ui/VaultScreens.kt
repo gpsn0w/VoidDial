@@ -161,7 +161,7 @@ private fun Recordings(vault: Vault) {
             Card {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
-                        Modifier.size(44.dp).clip(CircleShape).background(if (isPlaying) VD.Accent else VD.Surface2).clickable {
+                        Modifier.size(44.dp).clip(CircleShape).background(if (isPlaying) VD.AccentDeep else VD.Surface2).clickable {
                             if (isPlaying) { stop(); return@clickable }
                             stop()
                             scope.launch {
