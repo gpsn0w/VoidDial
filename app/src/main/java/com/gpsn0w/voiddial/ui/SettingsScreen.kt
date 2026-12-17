@@ -1,0 +1,356 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package com.gpsn0w.voiddial.ui
+
+import com.gpsn0w.voiddial.core.tr
+import com.gpsn0w.voiddial.core.Lang
+import com.gpsn0w.voiddial.assist.VoiceAssistant
+import androidx.compose.runtime.key
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.material3.OutlinedTextField
+import android.app.role.RoleManager
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.gpsn0w.voiddial.BuildConfig
+import com.gpsn0w.voiddial.core.Prefs
+import com.gpsn0w.voiddial.core.Vault
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val p = remember { Prefs(ctx) }
+    BackHandler(onBack = onBack)
+
+    var autoRecord by remember { mutableIntStateOf(p.autoRecord) }
+    var speakerFallback by remember { mutableStateOf(p.speakerFallback) }
+    var ghost by remember { mutableIntStateOf(p.ghostLog) }
+    var purge by remember { mutableIntStateOf(p.purgeDays) }
+    var autoLock by remember { mutableIntStateOf(p.autoLockSec) }
+    var lockOff by remember { mutableStateOf(p.lockOnScreenOff) }
+    var wipeAfter by remember { mutableIntStateOf(p.wipeAfter) }
+    var language by remember { mutableIntStateOf(p.language) }
+    var bio by remember { mutableStateOf(vault.hasBiometric()) }
+    var wordFilter by remember { mutableStateOf(p.wordFilter) }
+    var listsBump by remember { mutableIntStateOf(0) }
+    var screenMode by remember { mutableIntStateOf(p.screenMode) }
+    var screenDelay by remember { mutableIntStateOf(p.screenDelaySec) }
+    var pitch by remember { mutableIntStateOf(p.ttsPitch) }
+    var voiceName by remember { mutableStateOf(p.ttsVoice) }
+    LaunchedEffect(Unit) { VoiceAssistant.init(ctx) }
+    val ttsReady by VoiceAssistant.ready.collectAsState()
+    var hasPanic by remember { mutableStateOf(vault.hasWipePassword()) }
+    var dialog by remember { mutableStateOf<String?>(null) }
+
+    Scaffold(
+        containerColor = VD.Bg,
+        topBar = {
+            CenterAlignedTopAppBar(
+                title = { Text(tr("Settings", "Настройки")) },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back", "Назад")) } },
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = VD.Bg)
+            )
+        }
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            Card {
+                CardTitle(VIcons.Record, tr("Call recording", "Запис на разговори"), tr("Sealed with your vault's public key, unreadable while locked.", "Запечатани с публичния ключ на сейфа — нечетими, докато е заключено."))
+                Spacer(Modifier.height(8.dp))
+                ChoiceRow(tr("Auto-record", "Автоматичен запис"), listOf(0 to tr("Off", "Изключено"), 1 to tr("Private contacts", "Лични контакти"), 2 to tr("All calls", "Всички обаждания")), autoRecord) { autoRecord = it; p.autoRecord = it }
+                ToggleRow(tr("Speaker fallback", "Резервен високоговорител"), tr("If the phone blocks call audio, turn on speaker so both sides are captured", "Ако телефонът блокира звука на разговора, включва високоговорителя, за да се запишат и двете страни"), speakerFallback) { speakerFallback = it; p.speakerFallback = it }
+            }
+            Card {
+                CardTitle(VIcons.History, tr("Call history privacy", "Поверителност на историята"))
+                Spacer(Modifier.height(8.dp))
+                ChoiceRow(tr("Ghost calls", "Невидими обаждания"), listOf(0 to tr("Off", "Изключено"), 1 to tr("Private contacts", "Лични контакти"), 2 to tr("All calls", "Всички обаждания")), ghost,
+                    hint = tr("Moves calls out of the system call log into the encrypted vault", "Мести обажданията от системния списък в криптирания сейф")) { ghost = it; p.ghostLog = it }
+                ChoiceRow(tr("Auto-delete system log", "Авто-изтриване на системния списък"), listOf(0 to tr("Never", "Никога"), 1 to tr("After 1 day", "След 1 ден"), 7 to tr("After 7 days", "След 7 дни"), 30 to tr("After 30 days", "След 30 дни")), purge) { purge = it; p.purgeDays = it }
+            }
+            Card {
+                CardTitle(VIcons.Voice, tr("Voice assistant", "Гласов асистент"),
+                    tr("Speaks for you with a synthetic voice and shows what the caller says. Works offline.",
+                        "Говори вместо теб със синтетичен глас и показва какво казва обаждащият се. Работи без интернет."))
+                Spacer(Modifier.height(8.dp))
+                ChoiceRow(tr("Screen calls", "Скрийнинг на обаждания"), listOf(0 to tr("Off", "Изключено"), 1 to tr("Unknown & hidden numbers", "Непознати и скрити номера")), screenMode,
+                    hint = tr("The assistant answers, asks who is calling, and you decide", "Асистентът вдига, пита кой се обажда, а ти решаваш")) { screenMode = it; p.screenMode = it }
+                if (screenMode != 0) ChoiceRow(tr("Answer after", "Отговор след"), listOf(0 to tr("Immediately", "Веднага"), 3 to tr("3 s", "3 сек"), 8 to tr("8 s", "8 сек"), 15 to tr("15 s", "15 сек")), screenDelay) { screenDelay = it; p.screenDelaySec = it }
+                SettingRow(tr("Greeting", "Поздрав"), p.greeting.ifBlank { VoiceAssistant.defaultGreeting() }) { dialog = "greeting" }
+                val voices = remember(ttsReady, language) { VoiceAssistant.voices() }
+                SettingRow(tr("Voice", "Глас"),
+                    when {
+                        !ttsReady -> tr("No text-to-speech engine", "Няма синтезатор на реч")
+                        voices.isEmpty() || !VoiceAssistant.engineHasLanguage() -> tr("No voice for this language — tap to install", "Няма глас за този език — докосни, за да инсталираш")
+                        else -> voices.indexOfFirst { it.name == voiceName }.let { if (it < 0) tr("Default", "По подразбиране") else tr("Voice ", "Глас ") + (it + 1) + " · " + voices[it].name.substringAfterLast('-').take(18) }
+                    }) {
+                    if (voices.isEmpty() || !VoiceAssistant.engineHasLanguage())
+                        runCatching { ctx.startActivity(android.content.Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    else {
+                        val i = (voices.indexOfFirst { it.name == voiceName } + 1) % voices.size
+                        voiceName = voices[i].name; p.ttsVoice = voiceName
+                        VoiceAssistant.speak(ctx, tr("This is how I sound.", "Така звучи този глас."))
+                    }
+                }
+                ChoiceRow(tr("Pitch", "Височина на гласа"), listOf(70 to tr("Low", "Нисък"), 100 to tr("Normal", "Нормален"), 135 to tr("High", "Висок")), pitch) {
+                    pitch = it; p.ttsPitch = it; VoiceAssistant.speak(ctx, tr("This is how I sound.", "Така звучи този глас."))
+                }
+                key(listsBump) {
+                    SettingRow(tr("Quick phrases", "Бързи фрази"),
+                        VoiceAssistant.quickPhrases(ctx).size.toString() + " · " + tr("your own words, one per line", "твои думи, по една на ред")) { dialog = "phrases" }
+                }
+                ToggleRow(tr("Block rude words", "Филтър за груби думи"),
+                    tr("Anything with a word from the list is never spoken", "Текст с дума от списъка никога не се изговаря"), wordFilter) { wordFilter = it; p.wordFilter = it }
+                if (wordFilter) key(listsBump) {
+                    SettingRow(tr("Blocked words", "Забранени думи"),
+                        VoiceAssistant.blockedList(ctx).size.toString() + " · " + tr("edit the list", "редактирай списъка")) { dialog = "words" }
+                }
+                SettingRow(tr("Test voice", "Пробвай гласа"), tr("Plays the greeting on this phone", "Пуска поздрава на телефона")) {
+                    VoiceAssistant.speak(ctx, p.greeting.ifBlank { VoiceAssistant.defaultGreeting() })
+                }
+                Text(
+                    tr("Tip: for more natural offline voices (Piper), install SherpaTTS from F-Droid and set it as the phone's text-to-speech engine.",
+                        "Съвет: за по-естествени офлайн гласове (Piper) инсталирай SherpaTTS от F-Droid и го избери за синтезатор на реч на телефона."),
+                    style = MaterialTheme.typography.bodySmall, color = VD.Muted, modifier = Modifier.padding(top = 6.dp)
+                )
+            }
+            Card {
+                CardTitle(Icons.Filled.Lock, tr("Lock", "Заключване"))
+                Spacer(Modifier.height(8.dp))
+                ChoiceRow(tr("Auto-lock", "Автоматично заключване"), listOf(0 to tr("Immediately", "Веднага"), 30 to tr("After 30 s", "След 30 сек"), 60 to tr("After 1 min", "След 1 мин"), 300 to tr("After 5 min", "След 5 мин")), autoLock) { autoLock = it; p.autoLockSec = it }
+                ToggleRow(tr("Lock when screen turns off", "Заключване при изгасен екран"), null, lockOff) { lockOff = it; p.lockOnScreenOff = it }
+                ToggleRow(tr("Unlock with fingerprint", "Отключване с пръстов отпечатък"),
+                    tr("Opens the real vault. If someone forces you, tap “Use passcode” and type any wrong passcode — the empty decoy opens.",
+                        "Отваря истинския сейф. Ако някой те принуди, натисни „С парола“ и въведи грешна парола — отваря се празната примамка."), bio) { on ->
+                    if (!on) { vault.disableBiometric(); bio = false; return@ToggleRow }
+                    val act = ctx as? android.app.Activity
+                    val cipher = com.gpsn0w.voiddial.core.Biometric.encryptCipher()
+                    if (act == null || cipher == null || !com.gpsn0w.voiddial.core.Biometric.available(ctx)) {
+                        android.widget.Toast.makeText(ctx, tr("Add a fingerprint in the phone's settings first.", "Първо добави пръстов отпечатък в настройките на телефона."), android.widget.Toast.LENGTH_LONG).show()
+                        return@ToggleRow
+                    }
+                    com.gpsn0w.voiddial.core.Biometric.prompt(act, tr("Confirm fingerprint", "Потвърди отпечатъка"), tr("Cancel", "Отказ"), cipher) { c ->
+                        bio = c != null && vault.enableBiometric(c)
+                        if (!bio) com.gpsn0w.voiddial.core.Biometric.deleteKey()
+                    }
+                }
+                SettingRow(tr("Change passcode", "Смяна на паролата"), null) { dialog = "change" }
+            }
+            Card {
+                CardTitle(Icons.Filled.Warning, tr("Self-destruct", "Самоунищожение"), tr("Crypto-shred: device keys are destroyed, so nothing can be recovered.", "Крипто-унищожение: ключовете на устройството се изтриват и нищо не може да се възстанови."))
+                Spacer(Modifier.height(8.dp))
+                ChoiceRow(tr("Wipe after failed attempts", "Изтриване след грешни опити"), listOf(0 to tr("Never", "Никога"), 5 to tr("5 attempts", "5 опита"), 10 to tr("10 attempts", "10 опита"), 20 to tr("20 attempts", "20 опита")), wipeAfter,
+                    hint = tr("Wrong attempts still open the decoy — the intruder never sees a counter", "Грешните опити пак отварят примамката — натрапникът никога не вижда брояч")) { wipeAfter = it; p.wipeAfter = it }
+                SettingRow(tr("Panic passcode", "Паник парола"), if (hasPanic) tr("On — typing it at the lock screen silently wipes the vault", "Включена — въвеждането ѝ на заключения екран тихо изтрива сейфа") else tr("Off", "Изключено")) { dialog = "panic" }
+            }
+            Card {
+                CardTitle(Icons.Filled.Settings, tr("System", "Система"))
+                Spacer(Modifier.height(8.dp))
+                ChoiceRow(tr("Language", "Език"), listOf(0 to tr("Phone default", "Като телефона"), 1 to "English", 2 to "Български"), language) {
+                    language = it; p.language = it; Lang.apply(it)
+                }
+                SettingRow(tr("Default phone app", "Основно приложение за обаждания"), if (Phone.isDefaultDialer(ctx)) "VoidDial" else tr("Not set", "Не е избрано")) { onRole(RoleManager.ROLE_DIALER) }
+                SettingRow(tr("Caller ID & spam app", "Приложение за ID на обаждащия се и спам"), if (Phone.isScreener(ctx)) "VoidDial" else tr("Not set", "Не е избрано")) { onRole(RoleManager.ROLE_CALL_SCREENING) }
+            }
+            Text(
+                "VoidDial ${BuildConfig.VERSION_NAME} · " + tr("no internet permission · no analytics", "без достъп до интернет · без анализи") + "\n" + tr("Made by gpsn0w & Claude", "Създадено от gpsn0w & Claude"),
+                style = MaterialTheme.typography.labelMedium, color = VD.Muted,
+                modifier = Modifier.fillMaxWidth().padding(24.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+        }
+    }
+
+    when (dialog) {
+        "change" -> ChangePasscodeDialog(vault) { hasPanic = vault.hasWipePassword(); dialog = null }
+        "panic" -> PanicDialog(vault, hasPanic) { hasPanic = vault.hasWipePassword(); dialog = null }
+        "greeting" -> GreetingDialog(p) { dialog = null }
+        "phrases" -> ListDialog(
+            tr("Quick phrases", "Бързи фрази"), tr("One phrase per line. Leave empty for the built-in set.", "По една фраза на ред. Остави празно за вградените."),
+            VoiceAssistant.quickPhrases(ctx).joinToString("\n"), VoiceAssistant.defaultPhrases().joinToString("\n"),
+            onSave = { p.phrases = it }) { dialog = null; listsBump++ }
+        "words" -> ListDialog(
+            tr("Blocked words", "Забранени думи"), tr("One per line. The start of a word is enough: “лайн” also blocks “лайна”.", "По една на ред. Стига началото на думата: „лайн“ спира и „лайна“."),
+            VoiceAssistant.blockedList(ctx).joinToString("\n"), VoiceAssistant.defaultBlocked.joinToString("\n"),
+            onSave = { p.blockedWords = it }) { dialog = null; listsBump++ }
+    }
+}
+
+@Composable
+private fun SettingRow(title: String, subtitle: String?, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp)) {
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = VD.Text)
+        if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = VD.Muted)
+    }
+}
+
+@Composable
+private fun ChoiceRow(title: String, options: List<Pair<Int, String>>, value: Int, hint: String? = null, onChange: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    SettingRow(title, (options.firstOrNull { it.first == value }?.second ?: "") + (hint?.let { "\n$it" } ?: "")) { open = true }
+    if (open) AlertDialog(
+        onDismissRequest = { open = false }, containerColor = VD.Surface,
+        title = { Text(title) },
+        text = {
+            Column {
+                options.forEach { (v, l) ->
+                    Row(Modifier.fillMaxWidth().clickable { onChange(v); open = false }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = v == value, onClick = { onChange(v); open = false }, colors = RadioButtonDefaults.colors(selectedColor = VD.Accent))
+                        Text(l, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { open = false }) { Text(tr("Close", "Затвори")) } }
+    )
+}
+
+@Composable
+private fun ChangePasscodeDialog(vault: Vault, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var old by remember { mutableStateOf("") }
+    var n1 by remember { mutableStateOf("") }
+    var n2 by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onClose() }, containerColor = VD.Surface,
+        title = { Text(tr("Change passcode", "Смяна на паролата")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PasscodeField(old, { old = it }, tr("Current passcode", "Текуща парола"))
+                PasscodeField(n1, { n1 = it }, tr("New passcode", "Нова парола"))
+                PasscodeField(n2, { n2 = it }, tr("Confirm new passcode", "Потвърди новата парола"))
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && n1.length >= 6 && n1 == n2 && old.isNotEmpty(), onClick = {
+                busy = true
+                scope.launch {
+                    val ok = withContext(Dispatchers.Default) { vault.changePassword(old.toCharArray(), n1.toCharArray()) }
+                    Toast.makeText(ctx, if (ok) tr("Passcode changed. Set your panic passcode again if you used one.", "Паролата е сменена. Задай паник паролата отново, ако използваше такава.") else tr("Current passcode is incorrect", "Текущата парола е грешна"), Toast.LENGTH_SHORT).show()
+                    busy = false
+                    if (ok) onClose()
+                }
+            }) { Text(if (busy) tr("Working…", "Обработка…") else tr("Change", "Смени")) }
+        },
+        dismissButton = { TextButton(onClick = onClose, enabled = !busy) { Text(tr("Cancel", "Отказ")) } }
+    )
+}
+
+@Composable
+private fun PanicDialog(vault: Vault, enabled: Boolean, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var p1 by remember { mutableStateOf("") }
+    var p2 by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = { if (!busy) onClose() }, containerColor = VD.Surface,
+        title = { Text(tr("Panic passcode", "Паник парола")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(tr("If someone forces you to unlock, type this instead. VoidDial silently destroys the vault and opens the empty decoy.", "Ако някой те принуди да отключиш, въведи тази парола. VoidDial тихо унищожава сейфа и отваря празната примамка."),
+                    style = MaterialTheme.typography.bodyMedium, color = VD.Muted)
+                PasscodeField(p1, { p1 = it }, tr("Panic passcode", "Паник парола"))
+                PasscodeField(p2, { p2 = it }, tr("Confirm", "Потвърди"))
+                if (enabled) {
+                    HorizontalDivider(color = VD.Outline)
+                    TextButton(onClick = { vault.setWipePassword(null); onClose() }) { Text(tr("Turn off panic passcode", "Изключи паник паролата"), color = VD.Red) }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && p1.length >= 4 && p1 == p2, onClick = {
+                busy = true
+                scope.launch {
+                    val clash = withContext(Dispatchers.Default) { vault.verifyPassword(p1.toCharArray()) }
+                    if (clash) {
+                        Toast.makeText(ctx, tr("Must be different from your real passcode", "Трябва да е различна от истинската парола"), Toast.LENGTH_SHORT).show()
+                    } else {
+                        withContext(Dispatchers.Default) { vault.setWipePassword(p1.toCharArray()) }
+                        Toast.makeText(ctx, tr("Panic passcode set", "Паник паролата е зададена"), Toast.LENGTH_SHORT).show()
+                        onClose()
+                    }
+                    busy = false
+                }
+            }) { Text(tr("Save", "Запази")) }
+        },
+        dismissButton = { TextButton(onClick = onClose, enabled = !busy) { Text(tr("Cancel", "Отказ")) } }
+    )
+}
+
+@Composable
+private fun GreetingDialog(p: Prefs, onDone: () -> Unit) {
+    var text by remember { mutableStateOf(p.greeting.ifBlank { VoiceAssistant.defaultGreeting() }) }
+    AlertDialog(
+        onDismissRequest = onDone, containerColor = VD.Surface,
+        title = { Text(tr("Greeting", "Поздрав")) },
+        text = { OutlinedTextField(text, { text = it }, minLines = 3, modifier = Modifier.fillMaxWidth()) },
+        confirmButton = { TextButton(onClick = { p.greeting = if (text.trim() == VoiceAssistant.defaultGreeting()) "" else text.trim(); onDone() }) { Text(tr("Save", "Запази")) } },
+        dismissButton = { TextButton(onClick = { p.greeting = ""; onDone() }) { Text(tr("Reset", "По подразбиране")) } }
+    )
+}
+
+@Composable
+private fun ListDialog(title: String, hint: String, current: String, defaults: String, onSave: (String) -> Unit, onDone: () -> Unit) {
+    var text by remember { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onDone, containerColor = VD.Surface,
+        title = { Text(title) },
+        text = {
+            Column {
+                Text(hint, style = MaterialTheme.typography.bodyMedium, color = VD.Muted)
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(text, { text = it }, minLines = 6, maxLines = 12, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val clean = text.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+                onSave(if (clean == defaults) "" else clean); onDone()
+            }) { Text(tr("Save", "Запази")) }
+        },
+        dismissButton = { TextButton(onClick = { onSave(""); onDone() }) { Text(tr("Reset", "По подразбиране")) } }
+    )
+}

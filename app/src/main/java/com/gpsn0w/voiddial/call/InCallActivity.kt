@@ -1,0 +1,120 @@
+package com.gpsn0w.voiddial.call
+
+import com.gpsn0w.voiddial.core.tr
+import android.net.Uri
+import android.os.Bundle
+import android.provider.ContactsContract
+import android.telecom.Call
+import android.telecom.CallAudioState
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.gpsn0w.voiddial.core.Session
+import com.gpsn0w.voiddial.assist.AssistScreen
+import com.gpsn0w.voiddial.assist.VoiceAssistant
+import androidx.compose.runtime.mutableStateOf
+import com.gpsn0w.voiddial.core.Vault
+import com.gpsn0w.voiddial.ui.CallControls
+import com.gpsn0w.voiddial.ui.CallScreen
+import com.gpsn0w.voiddial.ui.VoidTheme
+import com.gpsn0w.voiddial.ui.fmtDuration
+import com.gpsn0w.voiddial.ui.harden
+import kotlinx.coroutines.delay
+
+class InCallActivity : ComponentActivity() {
+    private val names = HashMap<String, Pair<String?, Boolean>>()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
+        harden()
+        val vault = Vault(this)
+        setContent {
+            VoidTheme {
+                val calls by CallManager.calls.collectAsState()
+                val audio by CallManager.audio.collectAsState()
+                val recording by CallManager.recording.collectAsState()
+                val screening by CallManager.screening.collectAsState()
+                var voicePanel by remember { mutableStateOf(false) }
+                var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(500) } }
+
+                LaunchedEffect(calls.isEmpty()) { if (calls.isEmpty()) { delay(700); finishAndRemoveTask() } }
+
+                val cur = calls.firstOrNull { it.state == Call.STATE_RINGING }
+                    ?: calls.firstOrNull { it.state == Call.STATE_ACTIVE }
+                    ?: calls.firstOrNull()
+                val number = cur?.number ?: ""
+                val (name, isPrivate) = names.getOrPut(number) { resolveName(vault, number) }
+                val status = when (cur?.state) {
+                    null, Call.STATE_DISCONNECTED -> tr("Call ended", "Разговорът приключи")
+                    Call.STATE_RINGING -> tr("Incoming call", "Входящо обаждане")
+                    Call.STATE_DIALING, Call.STATE_CONNECTING -> tr("Calling…", "Набиране…")
+                    Call.STATE_HOLDING -> tr("On hold", "Задържан")
+                    Call.STATE_ACTIVE -> fmtDuration(((now - cur.connectedAt).coerceAtLeast(0)) / 1000)
+                    else -> tr("Connecting…", "Свързване…")
+                }
+                @Suppress("DEPRECATION")
+                val controls = CallControls(
+                    muted = audio?.isMuted == true,
+                    speaker = audio?.route == CallAudioState.ROUTE_SPEAKER,
+                    held = cur?.state == Call.STATE_HOLDING,
+                    recording = recording,
+                    canRecord = cur?.state == Call.STATE_ACTIVE,
+                    canHold = cur?.state == Call.STATE_ACTIVE || cur?.state == Call.STATE_HOLDING,
+                )
+                val title = name ?: number.ifBlank { tr("Unknown", "Неизвестен") }
+                if ((screening || voicePanel) && cur?.state == Call.STATE_ACTIVE) {
+                    AssistScreen(
+                        title = title, status = status, screening = screening,
+                        onTakeOver = { CallManager.service?.takeOver(); voicePanel = false },
+                        onClose = { VoiceAssistant.stopListening(); voicePanel = false },
+                        onHangUp = { cur.let { CallManager.hangup(it.call) } },
+                    )
+                    return@VoidTheme
+                }
+                CallScreen(
+                    title = name ?: number.ifBlank { tr("Unknown", "Неизвестен") },
+                    subtitle = if (name != null && !isPrivate) number else null,
+                    status = status,
+                    isPrivate = isPrivate,
+                    ringing = cur?.state == Call.STATE_RINGING,
+                    controls = controls,
+                    onAnswer = { cur?.let { CallManager.answer(it.call) } },
+                    onDecline = { cur?.let { CallManager.hangup(it.call) } ?: finishAndRemoveTask() },
+                    onMute = { CallManager.setMuted(!controls.muted) },
+                    onSpeaker = { CallManager.setSpeaker(!controls.speaker) },
+                    onHold = { cur?.let { CallManager.hold(it.call, !controls.held) } },
+                    onRecord = { CallManager.toggleRecording() },
+                    onDtmf = { ch -> cur?.let { CallManager.dtmf(it.call, ch) } },
+                    onVoice = {
+                        VoiceAssistant.init(this@InCallActivity)
+                        if (!controls.speaker) CallManager.setSpeaker(true)
+                        voicePanel = true
+                    },
+                )
+            }
+        }
+    }
+
+    /** Vault names are only revealed while unlocked; otherwise vault numbers show as "Private contact". */
+    private fun resolveName(vault: Vault, number: String): Pair<String?, Boolean> {
+        if (number.isBlank()) return null to false
+        if (vault.isVaultNumber(number)) {
+            return ((if (Session.isReal) vault.nameFor(number) else null) ?: tr("Private contact", "Личен контакт")) to true
+        }
+        val sys = runCatching {
+            contentResolver.query(
+                Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number)),
+                arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null
+            )?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }.getOrNull()
+        return sys to false
+    }
+}

@@ -1,0 +1,238 @@
+package com.gpsn0w.voiddial.ui
+
+import com.gpsn0w.voiddial.core.tr
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import com.gpsn0w.voiddial.core.Vault
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+private fun BrandHeader(subtitle: String) {
+    Box(
+        Modifier.size(84.dp).clip(CircleShape)
+            .background(Brush.linearGradient(listOf(VD.Accent, Color(0xFF1E3A8A)))),
+        contentAlignment = Alignment.Center
+    ) { Icon(VIcons.Shield, null, tint = Color.White, modifier = Modifier.size(40.dp)) }
+    Spacer(Modifier.height(20.dp))
+    Text("VoidDial", style = MaterialTheme.typography.headlineMedium, color = VD.Text)
+    Spacer(Modifier.height(6.dp))
+    Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = VD.Muted, textAlign = TextAlign.Center)
+}
+
+@Composable
+fun PasscodeField(value: String, onChange: (String) -> Unit, label: String, modifier: Modifier = Modifier, onDone: (() -> Unit)? = null) {
+    OutlinedTextField(
+        value = value, onValueChange = onChange,
+        label = { Text(label) },
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = if (onDone != null) ImeAction.Done else ImeAction.Next, autoCorrectEnabled = false),
+        keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
+        shape = RoundedCornerShape(16.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = VD.Accent, unfocusedBorderColor = VD.Outline,
+            focusedContainerColor = VD.Surface, unfocusedContainerColor = VD.Surface,
+        ),
+        modifier = modifier.fillMaxWidth()
+    )
+}
+
+@Composable
+fun PrimaryButton(text: String, enabled: Boolean = true, busy: Boolean = false, onClick: () -> Unit) {
+    Button(
+        onClick = onClick, enabled = enabled && !busy,
+        shape = RoundedCornerShape(16.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = VD.Accent, disabledContainerColor = VD.Surface2),
+        modifier = Modifier.fillMaxWidth().height(54.dp)
+    ) {
+        if (busy) CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
+        else Text(text, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+@Composable
+fun LockScreen(vault: Vault) {
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    var pass by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    var note by remember { mutableStateOf<String?>(null) }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    fun passcodeFocus() { runCatching { focus.requestFocus() }; keyboard?.show() }
+    val bioOn = remember { vault.hasBiometric() && com.gpsn0w.voiddial.core.Biometric.available(ctx) }
+
+    fun fingerprint() {
+        val act = ctx as? android.app.Activity ?: return
+        val iv = vault.biometricIv() ?: return
+        when (val init = com.gpsn0w.voiddial.core.Biometric.decryptCipher(iv)) {
+            is com.gpsn0w.voiddial.core.Biometric.Init.Ok ->
+                com.gpsn0w.voiddial.core.Biometric.prompt(act, tr("Unlock VoidDial", "Отключи VoidDial"), tr("Use passcode", "С парола"), init.cipher) { c ->
+                    if (c == null || !vault.unlockBiometric(c)) passcodeFocus()
+                }
+            else -> {
+                vault.disableBiometric()
+                passcodeFocus()
+                note = tr("Fingerprints on this phone changed. Enter your passcode and turn fingerprint unlock on again.",
+                    "Отпечатъците на телефона са променени. Въведи паролата и включи отново отключването с отпечатък.")
+            }
+        }
+    }
+    // Fingerprint first; the passcode keyboard only comes up if it is skipped or not recognised.
+    LaunchedEffect(Unit) { if (bioOn) fingerprint() else passcodeFocus() }
+
+    fun submit() {
+        if (pass.isEmpty() || busy) return
+        busy = true
+        val chars = pass.toCharArray()
+        pass = ""
+        scope.launch {
+            // Same work either way: a wrong passcode quietly opens the decoy.
+            withContext(Dispatchers.Default) { vault.unlock(chars); chars.fill('\u0000') }
+            busy = false
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Spacer(Modifier.weight(1f))
+        BrandHeader(tr("Enter your passcode", "Въведи паролата си"))
+        Spacer(Modifier.height(36.dp))
+        PasscodeField(pass, { pass = it }, tr("Passcode", "Парола"), Modifier.focusRequester(focus), onDone = ::submit)
+        Spacer(Modifier.height(16.dp))
+        PrimaryButton(tr("Unlock", "Отключи"), enabled = pass.isNotEmpty(), busy = busy, onClick = ::submit)
+        if (bioOn) {
+            Spacer(Modifier.height(20.dp))
+            androidx.compose.material3.IconButton(onClick = ::fingerprint, modifier = Modifier.size(64.dp)) {
+                androidx.compose.material3.Icon(VIcons.Fingerprint, tr("Unlock with fingerprint", "Отключи с отпечатък"), tint = VD.Accent, modifier = Modifier.size(44.dp))
+            }
+        }
+        note?.let { Spacer(Modifier.height(12.dp)); Text(it, color = VD.Amber, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+        Spacer(Modifier.weight(1.3f))
+        TextButton(onClick = {
+            runCatching { ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:112")).setPackage(ctx.packageName)) }
+            vault.unlockEmergency()
+        }) { Text(tr("Emergency call", "Спешно обаждане"), color = VD.Red) }
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+fun SetupScreen(vault: Vault, onDone: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var p1 by remember { mutableStateOf("") }
+    var p2 by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val ok = p1.length >= 6 && p1 == p2
+    val hint = when {
+        p1.isNotEmpty() && p1.length < 6 -> tr("At least 6 characters", "Поне 6 символа")
+        p2.isNotEmpty() && p1 != p2 -> tr("Passcodes don't match", "Паролите не съвпадат")
+        else -> " "
+    }
+
+    Column(
+        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
+            .verticalScroll(rememberScrollState()).padding(horizontal = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Spacer(Modifier.height(48.dp))
+        BrandHeader(tr("Private calls, encrypted on your device.\nNo internet permission. No accounts. No cloud.", "Лични обаждания, криптирани на устройството ти.\nБез достъп до интернет. Без акаунти. Без облак."))
+        Spacer(Modifier.height(28.dp))
+        Feature(Icons.Filled.Lock, tr("Passcode on every open", "Парола при всяко отваряне"), tr("Recordings, private contacts and history stay encrypted until you unlock.", "Записите, личните контакти и историята остават криптирани, докато не отключиш."))
+        Feature(VIcons.Shield, tr("Silent decoy", "Тиха примамка"), tr("A wrong passcode opens an empty, fully working dialer. There is no error message to give it away.", "Грешна парола отваря празен, напълно работещ dialer. Няма съобщение за грешка, което да те издаде."))
+        Feature(VIcons.Block, tr("Self-destruct", "Самоунищожение"), tr("Optional panic passcode and failed-attempt limit instantly crypto-shred the vault.", "Паник парола и лимит на грешните опити по желание — унищожават сейфа мигновено и безвъзвратно."))
+        Spacer(Modifier.height(24.dp))
+        PasscodeField(p1, { p1 = it }, tr("Create passcode", "Създай парола"))
+        Spacer(Modifier.height(12.dp))
+        PasscodeField(p2, { p2 = it }, tr("Confirm passcode", "Потвърди паролата"), onDone = {})
+        Text(hint, style = MaterialTheme.typography.labelMedium, color = VD.Amber, modifier = Modifier.fillMaxWidth().padding(top = 8.dp, start = 4.dp))
+        Spacer(Modifier.height(12.dp))
+        PrimaryButton(if (busy) tr("Generating keys…", "Генериране на ключове…") else tr("Create vault", "Създай сейф"), enabled = ok, busy = busy) {
+            busy = true
+            val chars = p1.toCharArray(); p1 = ""; p2 = ""
+            scope.launch {
+                withContext(Dispatchers.Default) { vault.setup(chars); chars.fill('\u0000') }
+                onDone()
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            tr("There is no recovery. If you forget the passcode, the vault cannot be opened by anyone — including you.", "Няма възстановяване. Ако забравиш паролата, сейфът не може да бъде отворен от никого — включително от теб."),
+            style = MaterialTheme.typography.labelMedium, color = VD.Muted, textAlign = TextAlign.Center
+        )
+        Spacer(Modifier.height(32.dp))
+    }
+}
+
+@Composable
+private fun Feature(icon: ImageVector, title: String, body: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(18.dp)).background(VD.Surface).padding(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Box(Modifier.size(36.dp).clip(CircleShape).background(VD.Accent.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = VD.Accent, modifier = Modifier.size(18.dp))
+        }
+        Column {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = VD.Text)
+            Spacer(Modifier.height(2.dp))
+            Text(body, style = MaterialTheme.typography.bodyMedium, color = VD.Muted)
+        }
+    }
+}

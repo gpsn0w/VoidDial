@@ -1,0 +1,66 @@
+package com.gpsn0w.voiddial.core
+
+import android.content.Context
+import android.content.SharedPreferences
+
+/** Non-secret settings that must be readable while the vault is locked (blocking, recording...). */
+class Prefs(ctx: Context) {
+    private val p: SharedPreferences = ctx.getSharedPreferences("vd", Context.MODE_PRIVATE)
+
+    /** 0 = off, 1 = vault contacts only, 2 = every call */
+    var autoRecord by IntPref("auto_record", 0)
+    /** 0 = off, 1 = vault contacts only, 2 = every call — removes calls from system log, keeps them encrypted */
+    var ghostLog by IntPref("ghost_log", 1)
+    var speakerFallback by BoolPref("speaker_fallback", true)
+    /** Days after which entries are deleted from the system call log (0 = never) */
+    var purgeDays by IntPref("purge_days", 0)
+    var blockHidden by BoolPref("block_hidden", false)
+    var blockUnknown by BoolPref("block_unknown", false)
+    var blockPrefixes by StrPref("block_prefixes", "")
+    /** Seconds in background before auto-lock (0 = immediately) */
+    var autoLockSec by IntPref("auto_lock", 30)
+    var lockOnScreenOff by BoolPref("lock_screen_off", true)
+    /** Failed unlocks before crypto-wipe (0 = never) */
+    var wipeAfter by IntPref("wipe_after", 0)
+    var failed by IntPref("failed", 0)
+    var wiped by BoolPref("wiped", false)
+    /** Call screening: 0 = off, 1 = unknown + hidden callers */
+    var screenMode by IntPref("screen_mode", 0)
+    var screenDelaySec by IntPref("screen_delay", 3)
+    var greeting by StrPref("greeting", "")
+    var ttsVoice by StrPref("tts_voice", "")
+    /** User's own quick phrases, one per line (empty = built-in set). */
+    var phrases by StrPref("phrases", "")
+    var wordFilter by BoolPref("word_filter", true)
+    /** Blocked word stems, one per line (empty = built-in list). */
+    var blockedWords by StrPref("blocked_words", "")
+    /** pitch / rate in percent (100 = normal) */
+    var ttsPitch by IntPref("tts_pitch", 100)
+    var ttsRate by IntPref("tts_rate", 100)
+    /** 0 = system, 1 = English, 2 = Bulgarian */
+    var language by IntPref("language", 0)
+    var lastFakeName by StrPref("fake_name", "")
+    var lastFakeNumber by StrPref("fake_number", "+359 88 000 0000")
+
+    var vaultTags: Set<String>
+        get() = p.getStringSet("vault_tags", emptySet()) ?: emptySet()
+        set(v) = p.edit().putStringSet("vault_tags", v).apply()
+    var blockTags: Set<String>
+        get() = p.getStringSet("block_tags", emptySet()) ?: emptySet()
+        set(v) = p.edit().putStringSet("block_tags", v).apply()
+
+    fun clearAll() = p.edit().clear().commit()
+
+    private inner class IntPref(val k: String, val d: Int) {
+        operator fun getValue(t: Any?, pr: kotlin.reflect.KProperty<*>) = p.getInt(k, d)
+        operator fun setValue(t: Any?, pr: kotlin.reflect.KProperty<*>, v: Int) { p.edit().putInt(k, v).commit() }
+    }
+    private inner class BoolPref(val k: String, val d: Boolean) {
+        operator fun getValue(t: Any?, pr: kotlin.reflect.KProperty<*>) = p.getBoolean(k, d)
+        operator fun setValue(t: Any?, pr: kotlin.reflect.KProperty<*>, v: Boolean) { p.edit().putBoolean(k, v).commit() }
+    }
+    private inner class StrPref(val k: String, val d: String) {
+        operator fun getValue(t: Any?, pr: kotlin.reflect.KProperty<*>) = p.getString(k, d) ?: d
+        operator fun setValue(t: Any?, pr: kotlin.reflect.KProperty<*>, v: String) { p.edit().putString(k, v).commit() }
+    }
+}

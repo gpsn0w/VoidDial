@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.VoidDial" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/void_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <color name="void_bg">#0B0D10</color>
+    <color name="void_accent">#4F8CFF</color>
+</resources>

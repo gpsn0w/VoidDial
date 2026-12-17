@@ -1,0 +1,360 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package com.gpsn0w.voiddial.ui
+
+import com.gpsn0w.voiddial.core.tr
+import android.media.MediaPlayer
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.gpsn0w.voiddial.core.BlockedNumber
+import com.gpsn0w.voiddial.core.Crypto
+import com.gpsn0w.voiddial.core.LogKind
+import com.gpsn0w.voiddial.core.Prefs
+import com.gpsn0w.voiddial.core.PrivateLogEntry
+import com.gpsn0w.voiddial.core.RecordingInfo
+import com.gpsn0w.voiddial.core.Vault
+import com.gpsn0w.voiddial.fake.FakeCall
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+@Composable
+fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(22.dp)).background(VD.Surface).padding(18.dp)) { content() }
+}
+
+@Composable
+fun CardTitle(icon: ImageVector, title: String, subtitle: String? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(36.dp).clip(CircleShape).background(VD.Accent.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = VD.Accent, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = VD.Text)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = VD.Muted)
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------ vault
+@Composable
+fun VaultTab(vault: Vault) {
+    var seg by remember { mutableIntStateOf(0) }
+    Column(Modifier.fillMaxSize()) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            listOf(tr("Recordings", "Записи"), tr("History", "История"), tr("Security", "Сигурност")).forEachIndexed { i, l ->
+                SegmentedButton(
+                    selected = seg == i, onClick = { seg = i },
+                    shape = SegmentedButtonDefaults.itemShape(i, 3),
+                    colors = SegmentedButtonDefaults.colors(
+                        activeContainerColor = VD.Accent.copy(alpha = 0.18f), activeContentColor = VD.Text,
+                        inactiveContainerColor = VD.Surface, inactiveContentColor = VD.Muted,
+                        activeBorderColor = VD.Outline, inactiveBorderColor = VD.Outline
+                    )
+                ) { Text(l, style = MaterialTheme.typography.labelLarge) }
+            }
+        }
+        when (seg) {
+            0 -> Recordings(vault)
+            1 -> LogList(vault, setOf(LogKind.INCOMING, LogKind.OUTGOING, LogKind.MISSED, LogKind.REJECTED, LogKind.BLOCKED, LogKind.SCREENED),
+                VIcons.History, tr("No private history", "Няма лична история"), tr("Calls hidden from the system log and blocked calls are kept here, encrypted.", "Обажданията, скрити от системния списък, и блокираните се пазят тук, криптирани."))
+            else -> LogList(vault, setOf(LogKind.INTRUSION, LogKind.WIPE_ARMED),
+                VIcons.Shield, tr("No security events", "Няма събития по сигурността"), tr("Wrong passcode attempts are recorded here — the intruder never knows.", "Опитите с грешна парола се записват тук — натрапникът никога не разбира."))
+        }
+    }
+}
+
+@Composable
+private fun Recordings(vault: Vault) {
+    val scope = rememberCoroutineScope()
+    var bump by remember { mutableIntStateOf(0) }
+    val list by produceState<List<RecordingInfo>?>(null, bump) { value = withContext(Dispatchers.IO) { vault.recordings() } }
+    val names by produceState(emptyMap<String, String>()) {
+        value = withContext(Dispatchers.IO) { vault.contacts().associate { Crypto.normalize(it.number) to it.name } }
+    }
+    var playing by remember { mutableStateOf<String?>(null) }
+    var progress by remember { mutableFloatStateOf(0f) }
+    val player = remember { arrayOfNulls<MediaPlayer>(1) }
+    val tmp = remember { arrayOfNulls<File>(1) }
+    var deleting by remember { mutableStateOf<RecordingInfo?>(null) }
+
+    fun stop() {
+        runCatching { player[0]?.stop() }; runCatching { player[0]?.release() }; player[0] = null
+        tmp[0]?.let { Crypto.shred(it) }; tmp[0] = null
+        playing = null; progress = 0f
+    }
+    DisposableEffect(Unit) { onDispose { stop() } }
+    LaunchedEffect(playing) {
+        while (playing != null) {
+            player[0]?.let { p -> runCatching { if (p.duration > 0) progress = p.currentPosition.toFloat() / p.duration } }
+            delay(200)
+        }
+    }
+
+    val l = list ?: return
+    if (l.isEmpty()) { EmptyState(VIcons.Record, tr("No recordings", "Няма записи"), tr("Recordings are sealed with your vault key the moment a call ends.", "Записите се запечатват с ключа на сейфа в момента, в който разговорът приключи.")); return }
+    LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
+        items(l, key = { it.id }) { r ->
+            val isPlaying = playing == r.id
+            Card {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(44.dp).clip(CircleShape).background(if (isPlaying) VD.Accent else VD.Surface2).clickable {
+                            if (isPlaying) { stop(); return@clickable }
+                            stop()
+                            scope.launch {
+                                val f = withContext(Dispatchers.IO) { vault.decryptRecording(r.id) } ?: return@launch
+                                tmp[0] = f
+                                runCatching {
+                                    player[0] = MediaPlayer().apply {
+                                        setDataSource(f.absolutePath); prepare(); start()
+                                        setOnCompletionListener { stop() }
+                                    }
+                                    playing = r.id
+                                }.onFailure { stop() }
+                            }
+                        },
+                        contentAlignment = Alignment.Center
+                    ) { Icon(if (isPlaying) VIcons.Stop else Icons.Filled.PlayArrow, null, tint = VD.Text, modifier = Modifier.size(22.dp)) }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(names[Crypto.normalize(r.number)] ?: r.number.ifBlank { tr("Unknown", "Неизвестен") }, style = MaterialTheme.typography.titleMedium,
+                            color = VD.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${fmtFull(r.time)} · ${fmtDuration(r.durationSec)}", style = MaterialTheme.typography.bodyMedium, color = VD.Muted)
+                    }
+                    IconButton(onClick = { deleting = r }) { Icon(Icons.Filled.Delete, tr("Delete", "Изтрий"), tint = VD.Muted) }
+                }
+                if (isPlaying) {
+                    Spacer(Modifier.height(12.dp))
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)), color = VD.Accent, trackColor = VD.Surface2)
+                }
+            }
+        }
+    }
+    deleting?.let { r ->
+        AlertDialog(
+            onDismissRequest = { deleting = null }, containerColor = VD.Surface,
+            title = { Text(tr("Shred recording?", "Да се унищожи ли записът?")) }, text = { Text(tr("The encrypted file is overwritten and deleted. This cannot be undone.", "Криптираният файл се презаписва и изтрива. Това е необратимо.")) },
+            confirmButton = { TextButton(onClick = { if (playing == r.id) stop(); vault.deleteRecording(r.id); deleting = null; bump++ }) { Text(tr("Shred", "Унищожи"), color = VD.Red) } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(tr("Cancel", "Отказ")) } }
+        )
+    }
+}
+
+@Composable
+private fun LogList(vault: Vault, kinds: Set<LogKind>, icon: ImageVector, emptyTitle: String, emptyBody: String) {
+    var bump by remember { mutableIntStateOf(0) }
+    var clearing by remember { mutableStateOf(false) }
+    val list by produceState<List<PrivateLogEntry>?>(null, bump) { value = withContext(Dispatchers.IO) { vault.log().filter { it.kind in kinds } } }
+    val names by produceState(emptyMap<String, String>()) {
+        value = withContext(Dispatchers.IO) { vault.contacts().associate { Crypto.normalize(it.number) to it.name } }
+    }
+    val l = list ?: return
+    if (l.isEmpty()) { EmptyState(icon, emptyTitle, emptyBody); return }
+    LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
+        item {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = { clearing = true }) { Text(tr("Clear all", "Изчисти всичко"), color = VD.Red) }
+            }
+        }
+        items(l, key = { "${it.time}-${it.kind}-${it.number}-${it.note}" }) { e ->
+            val (ic, tint, label) = when (e.kind) {
+                LogKind.INCOMING -> Triple(VIcons.In, VD.Green, tr("Incoming", "Входящо"))
+                LogKind.OUTGOING -> Triple(VIcons.Out, VD.Muted, tr("Outgoing", "Изходящо"))
+                LogKind.MISSED -> Triple(VIcons.Missed, VD.Red, tr("Missed", "Пропуснато"))
+                LogKind.REJECTED -> Triple(VIcons.Missed, VD.Red, tr("Declined", "Отказано"))
+                LogKind.BLOCKED -> Triple(VIcons.Block, VD.Red, tr("Blocked", "Блокирано") + " · " + reasonText(e.note))
+                LogKind.INTRUSION -> Triple(Icons.Filled.Warning, VD.Amber, tr("Wrong passcode — decoy shown", "Грешна парола — показана е примамката"))
+                LogKind.WIPE_ARMED -> Triple(Icons.Filled.Warning, VD.Amber, e.note)
+                LogKind.SCREENED -> Triple(VIcons.Voice, VD.Accent, tr("Screened by assistant", "Отговорено от асистента"))
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(tint.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                    Icon(ic, null, tint = tint, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    val title = if (e.kind == LogKind.INTRUSION) tr("Unlock attempt", "Опит за отключване") else names[Crypto.normalize(e.number)] ?: e.number.ifBlank { tr("Hidden number", "Скрит номер") }
+                    Text(title, style = MaterialTheme.typography.titleMedium, color = VD.Text)
+                    Text(buildString {
+                        append(label); append(" · "); append(fmtFull(e.time))
+                        if (e.durationSec > 0) append(" · ").append(fmtDuration(e.durationSec))
+                    }, style = MaterialTheme.typography.bodyMedium, color = VD.Muted)
+                    if (e.kind == LogKind.SCREENED && e.note.isNotBlank())
+                        Text("“" + e.note + "”", style = MaterialTheme.typography.bodyMedium, color = VD.Text, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+        }
+    }
+    if (clearing) AlertDialog(
+        onDismissRequest = { clearing = false }, containerColor = VD.Surface,
+        title = { Text(tr("Clear these entries?", "Да се изчистят ли тези записи?")) }, text = { Text(tr("They will be permanently shredded from the vault.", "Ще бъдат безвъзвратно унищожени от сейфа.")) },
+        confirmButton = { TextButton(onClick = { vault.rewriteLog { it.kind !in kinds }; clearing = false; bump++ }) { Text(tr("Clear", "Изчисти"), color = VD.Red) } },
+        dismissButton = { TextButton(onClick = { clearing = false }) { Text(tr("Cancel", "Отказ")) } }
+    )
+}
+
+// ------------------------------------------------------------------------------------ tools
+@Composable
+fun ToolsTab(vault: Vault) {
+    val ctx = LocalContext.current
+    val prefs = remember { Prefs(ctx) }
+    var name by remember { mutableStateOf(prefs.lastFakeName.ifEmpty { tr("Mom", "Мама") }) }
+    var number by remember { mutableStateOf(prefs.lastFakeNumber) }
+    var delaySec by remember { mutableIntStateOf(10) }
+
+    var blockHidden by remember { mutableStateOf(prefs.blockHidden) }
+    var blockUnknown by remember { mutableStateOf(prefs.blockUnknown) }
+    var prefixes by remember { mutableStateOf(prefs.blockPrefixes) }
+    var bump by remember { mutableIntStateOf(0) }
+    val blocked by produceState(emptyList<BlockedNumber>(), bump) { value = withContext(Dispatchers.IO) { vault.blocked() } }
+    var adding by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+        Card {
+            CardTitle(VIcons.Timer, tr("Fake call", "Фалшиво обаждане"), tr("Rings like a real call — your polite exit.", "Звъни като истинско обаждане — учтивият ти изход."))
+            Spacer(Modifier.height(16.dp))
+            OutlinedTextField(name, { name = it }, label = { Text(tr("Caller name", "Име на обаждащия се")) }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(number, { number = it }, label = { Text(tr("Number", "Номер")) }, singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(14.dp))
+            Text(tr("Ring in", "Звънни след"), style = MaterialTheme.typography.labelMedium, color = VD.Muted)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0 to tr("Now", "Сега"), 10 to tr("10s", "10с"), 30 to tr("30s", "30с"), 60 to tr("1m", "1м"), 300 to tr("5m", "5м")).forEach { (s, l) ->
+                    FilterChip(
+                        selected = delaySec == s, onClick = { delaySec = s }, label = { Text(l) },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = VD.Accent.copy(alpha = 0.2f), selectedLabelColor = VD.Text)
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            PrimaryButton(if (delaySec == 0) tr("Ring now", "Звънни сега") else tr("Schedule call", "Насрочи обаждане")) {
+                prefs.lastFakeName = name; prefs.lastFakeNumber = number
+                FakeCall.schedule(ctx, name, number, delaySec)
+                if (delaySec > 0) {
+                    val wait = if (delaySec >= 60) "${delaySec / 60} " + tr("min", "мин") else "$delaySec " + tr("s", "сек")
+                    Toast.makeText(ctx, tr("Incoming call in $wait. You can lock the phone.", "Входящо обаждане след $wait. Можеш да заключиш телефона."), Toast.LENGTH_SHORT).show()
+                }
+            }
+            TextButton(onClick = { FakeCall.cancel(ctx); Toast.makeText(ctx, tr("Scheduled call cancelled", "Насроченото обаждане е отменено"), Toast.LENGTH_SHORT).show() }) {
+                Text(tr("Cancel scheduled call", "Отмени насроченото обаждане"), color = VD.Muted)
+            }
+        }
+
+        Card {
+            CardTitle(VIcons.Block, tr("Call blocking", "Блокиране на обаждания"), tr("Silent rejection. Blocked calls skip the system log and land in the vault.", "Тихо отхвърляне. Блокираните обаждания не влизат в системния списък, а отиват в сейфа."))
+            Spacer(Modifier.height(8.dp))
+            ToggleRow(tr("Block hidden numbers", "Блокирай скрити номера"), tr("Private / withheld caller ID", "Скрит / анонимен номер"), blockHidden) { blockHidden = it; prefs.blockHidden = it }
+            ToggleRow(tr("Block unknown callers", "Блокирай непознати"), tr("Anyone not in your contacts or vault", "Всеки, който не е в контактите или сейфа ти"), blockUnknown) { blockUnknown = it; prefs.blockUnknown = it }
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                prefixes, { prefixes = it; prefs.blockPrefixes = it },
+                label = { Text(tr("Blocked prefixes", "Блокирани префикси")) }, placeholder = { Text("+882, 0900, +44 70") },
+                shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("Blocklist", "Черен списък"), style = MaterialTheme.typography.titleMedium, color = VD.Text, modifier = Modifier.weight(1f))
+                TextButton(onClick = { adding = true }) { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("Add", "Добави")) }
+            }
+            if (blocked.isEmpty()) Text(tr("No blocked numbers.", "Няма блокирани номера."), style = MaterialTheme.typography.bodyMedium, color = VD.Muted)
+            blocked.forEach { b ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(b.number, color = VD.Text, style = MaterialTheme.typography.bodyLarge)
+                        if (b.note.isNotBlank() && b.note != b.number) Text(b.note, color = VD.Muted, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    IconButton(onClick = { vault.saveBlocked(blocked - b); bump++ }) { Icon(Icons.Filled.Close, tr("Unblock", "Отблокирай"), tint = VD.Muted) }
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+    if (adding) AddContactDialog(tr("Block number", "Блокирай номер"), onDismiss = { adding = false }) { n, num ->
+        vault.saveBlocked(blocked + BlockedNumber(num, n)); adding = false; bump++
+    }
+}
+
+@Composable
+fun ToggleRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = VD.Text)
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = VD.Muted)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked, onChange, colors = SwitchDefaults.colors(checkedTrackColor = VD.Accent, uncheckedTrackColor = VD.Surface2, uncheckedBorderColor = VD.Outline))
+    }
+}
+
+/** Block reasons are stored in English inside the vault; translate them only for display. */
+private fun reasonText(note: String) = when (note) {
+    "hidden number" -> tr("hidden number", "скрит номер")
+    "blocklist" -> tr("blocklist", "черен списък")
+    "prefix" -> tr("prefix", "префикс")
+    "unknown caller" -> tr("unknown caller", "непознат")
+    else -> note
+}

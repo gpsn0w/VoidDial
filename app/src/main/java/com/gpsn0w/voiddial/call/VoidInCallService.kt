@@ -1,0 +1,153 @@
+package com.gpsn0w.voiddial.call
+
+import com.gpsn0w.voiddial.core.tr
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.telecom.Call
+import android.telecom.CallAudioState
+import android.telecom.InCallService
+import com.gpsn0w.voiddial.core.Prefs
+import com.gpsn0w.voiddial.assist.VoiceAssistant
+import com.gpsn0w.voiddial.core.LogKind
+import com.gpsn0w.voiddial.core.PrivateLogEntry
+import android.net.Uri
+import android.provider.ContactsContract
+import android.telecom.TelecomManager
+import com.gpsn0w.voiddial.core.Vault
+
+class VoidInCallService : InCallService() {
+    private val main = Handler(Looper.getMainLooper())
+    private val callbacks = HashMap<Call, Call.Callback>()
+    private val started = HashMap<Call, Long>()
+    private val autoRecordDone = HashSet<Call>()
+    private val screened = HashSet<Call>()
+    private val greeted = HashSet<Call>()
+
+    /** Unknown or hidden callers only: never vault contacts or people in the address book. */
+    private fun shouldScreen(call: Call, number: String): Boolean {
+        if (Prefs(this).screenMode == 0 || calls.size > 1) return false
+        val vault = Vault(this)
+        if (vault.isVaultNumber(number)) return false
+        val hidden = number.isBlank() || call.details?.handlePresentation == TelecomManager.PRESENTATION_RESTRICTED
+        return hidden || !inContacts(number)
+    }
+
+    private fun inContacts(number: String): Boolean = runCatching {
+        contentResolver.query(
+            Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number)),
+            arrayOf(ContactsContract.PhoneLookup._ID), null, null, null
+        )?.use { it.count > 0 } ?: false
+    }.getOrDefault(true)
+
+    /** User takes the call back from the assistant. */
+    fun takeOver() {
+        VoiceAssistant.stopListening(); VoiceAssistant.stopSpeaking()
+        CallManager.setScreening(false)
+        CallManager.setSpeaker(false)
+        runCatching { androidx.core.app.ServiceCompat.stopForeground(this, androidx.core.app.ServiceCompat.STOP_FOREGROUND_DETACH) }
+    }
+
+    override fun onCreate() { super.onCreate(); CallManager.service = this }
+    override fun onDestroy() { CallManager.service = null; super.onDestroy() }
+
+    private fun label(number: String): String =
+        if (Vault(this).isVaultNumber(number)) tr("Private contact", "Личен контакт") else number.ifBlank { tr("Unknown", "Неизвестен") }
+
+    override fun onCallAdded(call: Call) {
+        started[call] = System.currentTimeMillis()
+        val cb = object : Call.Callback() {
+            override fun onStateChanged(c: Call, state: Int) = onState(c, state)
+            override fun onDetailsChanged(c: Call, d: Call.Details) = CallManager.refresh(calls)
+        }
+        callbacks[call] = cb
+        call.registerCallback(cb)
+        CallManager.refresh(calls)
+        val number = CallManager.number(call)
+        if (call.state == Call.STATE_RINGING) {
+            Notifications.incoming(this, label(number))
+            if (shouldScreen(call, number)) {
+                VoiceAssistant.init(this)
+                screened += call
+                main.postDelayed({
+                    if (call.state == Call.STATE_RINGING) {
+                        CallManager.setScreening(true)
+                        CallManager.answer(call)
+                        Notifications.screening(this, label(number))
+                        // Foreground while the assistant talks, so Android does not mute its audio.
+                        runCatching {
+                            androidx.core.app.ServiceCompat.startForeground(this, Notifications.ID_ONGOING,
+                                Notifications.screeningNotification(this, label(number)),
+                                if (android.os.Build.VERSION.SDK_INT >= 30) android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL else 0)
+                        }
+                    } else screened -= call
+                }, Prefs(this).screenDelaySec * 1000L)
+            }
+        } else {
+            Notifications.ongoing(this, label(number))
+            startActivity(Intent(this, InCallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    private fun onState(c: Call, state: Int) {
+        CallManager.refresh(calls)
+        val number = CallManager.number(c)
+        if (state == Call.STATE_ACTIVE) {
+            if (c in screened && CallManager.screening.value) Notifications.screening(this, label(number))
+            else Notifications.ongoing(this, label(number))
+            if (c in screened && CallManager.screening.value && c !in greeted) {
+                greeted += c
+                CallManager.setSpeaker(true)
+                val p = Prefs(this)
+                main.postDelayed({
+                    VoiceAssistant.speak(this, p.greeting.ifBlank { VoiceAssistant.defaultGreeting() })
+                    VoiceAssistant.startListening()
+                }, 900)
+            }
+            if (c !in autoRecordDone) {
+                autoRecordDone += c
+                val p = Prefs(this)
+                val want = p.autoRecord == 2 || (p.autoRecord == 1 && Vault(this).isVaultNumber(number))
+                if (want && !CallManager.recording.value) RecorderService.start(this, number)
+            }
+        }
+    }
+
+    override fun onCallRemoved(call: Call) {
+        callbacks.remove(call)?.let { call.unregisterCallback(it) }
+        autoRecordDone.remove(call)
+        val number = CallManager.number(call)
+        val since = started.remove(call) ?: System.currentTimeMillis()
+        greeted.remove(call)
+        if (screened.remove(call) || CallManager.screening.value || VoiceAssistant.transcript.value.isNotEmpty()) {
+            val heard = VoiceAssistant.endCall()
+            if (CallManager.screening.value || heard.isNotEmpty()) {
+                Vault(this).appendLog(PrivateLogEntry(LogKind.SCREENED, number, since, (System.currentTimeMillis() - since) / 1000, heard))
+            }
+            CallManager.setScreening(false)
+            runCatching { androidx.core.app.ServiceCompat.stopForeground(this, androidx.core.app.ServiceCompat.STOP_FOREGROUND_REMOVE) }
+        }
+        CallManager.refresh(calls)
+        if (calls.isEmpty()) {
+            RecorderService.stop(this)
+            Notifications.clearCall(this)
+        }
+        val p = Prefs(this)
+        val ghost = p.ghostLog == 2 || (p.ghostLog == 1 && Vault(this).isVaultNumber(number))
+        val purge = p.purgeDays
+        // Telecom writes the system call log asynchronously; give it a moment, then scrub.
+        main.postDelayed({
+            Thread {
+                if (ghost) CallLogTools.ghost(this, number, since)
+                CallLogTools.purgeOlderThan(this, purge)
+            }.start()
+        }, 2500)
+    }
+
+    override fun onCallAudioStateChanged(s: CallAudioState?) { CallManager.setAudio(s) }
+
+    fun toggleRecording() {
+        if (CallManager.recording.value) RecorderService.stop(this)
+        else CallManager.primary?.let { RecorderService.start(this, it.number) }
+    }
+}
