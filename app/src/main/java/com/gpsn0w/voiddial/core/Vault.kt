@@ -75,7 +75,6 @@ class Vault(private val ctx: Context) {
         }
         val k = Crypto.pbkdf2(password, unb64(meta.getString("salt")), meta.optInt("iter", Crypto.PBKDF2_ITER))
         val dek = runCatching { Crypto.gcmDecrypt(k, unb64(meta.getString("wdek")), "dek".toByteArray()) }.getOrNull()
-        val panicTag = Crypto.hmac(k, "panic".toByteArray())
         k.fill(0)
         if (dek != null) {
             val priv = Crypto.privateFrom(Crypto.gcmDecrypt(dek, unb64(meta.getString("wpriv")), "priv".toByteArray()))
@@ -85,15 +84,12 @@ class Vault(private val ctx: Context) {
             return Mode.REAL
         }
 
-        val storedPanic = meta.optString("whash")
-        if (storedPanic.isNotEmpty() && MessageDigest.isEqual(unb64(storedPanic), panicTag)) {
-            wipe()
-        } else {
+        // Nothing is ever wiped any more: every wrong passcode (old panic passcode included)
+        // just opens the decoy with fake content and is logged for the owner.
+        run {
             val f = prefs.failed + 1
             prefs.failed = f
             appendLog(PrivateLogEntry(LogKind.INTRUSION, "", System.currentTimeMillis(), note = "attempt $f"))
-            val limit = prefs.wipeAfter
-            if (limit in 1..f) wipe()
         }
         Session.enterDecoy()
         return Mode.DECOY
@@ -103,18 +99,20 @@ class Vault(private val ctx: Context) {
     fun hasBiometric(): Boolean = runCatching { readMeta().has("wbio") }.getOrDefault(false)
 
     /** IV needed to start the fingerprint prompt, or null if fingerprint unlock is off. */
+    fun biometricWeak(): Boolean = runCatching { readMeta().optBoolean("bio_weak") }.getOrDefault(false)
+
     fun biometricIv(): ByteArray? = runCatching { unb64(readMeta().getString("bio_iv")) }.getOrNull()
 
     /** Called after a successful fingerprint prompt with an ENCRYPT cipher, while unlocked. */
-    fun enableBiometric(cipher: javax.crypto.Cipher): Boolean = runCatching {
+    fun enableBiometric(cipher: javax.crypto.Cipher, weakMode: Boolean = false): Boolean = runCatching {
         val priv = Session.privateKey ?: return false
         val ct = cipher.doFinal(priv.encoded)
-        writeMeta(readMeta().put("wbio", b64(ct)).put("bio_iv", b64(cipher.iv)))
+        writeMeta(readMeta().put("wbio", b64(ct)).put("bio_iv", b64(cipher.iv)).put("bio_weak", weakMode))
         true
     }.getOrDefault(false)
 
     fun disableBiometric() {
-        runCatching { val m = readMeta(); m.remove("wbio"); m.remove("bio_iv"); writeMeta(m) }
+        runCatching { val m = readMeta(); m.remove("wbio"); m.remove("bio_iv"); m.remove("bio_weak"); writeMeta(m) }
         Biometric.deleteKey()
     }
 

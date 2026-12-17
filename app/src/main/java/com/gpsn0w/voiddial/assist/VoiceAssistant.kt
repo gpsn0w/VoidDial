@@ -90,7 +90,18 @@ object VoiceAssistant {
         val f = fileFor(id) ?: return next()
         val mp = MediaPlayer()
         runCatching {
-            mp.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            // During a call Android mutes USAGE_MEDIA players, so speak on the call's own stream
+            // (follows the call route, i.e. the loudspeaker the microphone picks up).
+            val inCall = com.gpsn0w.voiddial.call.CallManager.calls.value.isNotEmpty()
+            mp.setAudioAttributes(AudioAttributes.Builder()
+                .setUsage(if (inCall) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            if (inCall) appCtx?.getSystemService(android.media.AudioManager::class.java)?.let { am ->
+                // Make sure the call stream isn't near-silent.
+                val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_VOICE_CALL)
+                if (am.getStreamVolume(android.media.AudioManager.STREAM_VOICE_CALL) < max * 3 / 4)
+                    runCatching { am.setStreamVolume(android.media.AudioManager.STREAM_VOICE_CALL, max * 3 / 4, 0) }
+            }
             mp.setDataSource(f.path); mp.prepare()
             mp.setOnCompletionListener { it.release(); player = null; f.delete(); next() }
             player = mp; mp.start()

@@ -6,16 +6,16 @@ Private, hardened dialer for Android 10+. No INTERNET permission, no accounts, n
 Download `VoidDial-x.y.z.apk` from [Releases](https://github.com/gpsn0w/VoidDial/releases), install it, then set VoidDial as the default phone app (and as the caller ID & spam app for blocking).
 
 ## Features
-- **Passcode on every open.** A wrong passcode silently opens an empty, fully working **decoy** dialer (no error message).
+- **Passcode on every open.** A wrong passcode silently opens a fully working **decoy** dialer with believable fake contacts and a call history that keeps moving with the date. Fake contacts can be edited or regenerated. Nothing is ever deleted — every attempt is logged in the vault.
 - **Encrypted vault.** Recordings, private contacts, private call history and security events are sealed with an RSA-3072 public key (AES-256-GCM per item). They can be *written* while locked but only *read* after unlock.
 - **Hardware binding.** The vault header is wrapped by a non-exportable Android Keystore key (StrongBox/TEE), so copied files cannot be brute-forced off the device.
-- **Self-destruct.** Optional panic passcode and failed-attempt limit. Wiping destroys the Keystore keys first (crypto-shred), then overwrites files.
 - **Call recording.** Manual or auto (private contacts / all calls). Tries true two-way `VOICE_CALL`, falls back to the mic with optional speaker so both sides are captured (the only no-root option on stock Android).
 - **Fake call.** Now or in 10 s – 5 min; wakes the screen and looks like a real VoidDial call.
 - **Ghost calls.** Moves calls out of the system call log into the encrypted vault (private contacts or all calls). Optional auto-purge of the system log.
 - **Call blocking.** Hidden numbers, unknown callers, prefixes, encrypted blocklist. Blocked calls skip the system log.
 - **Private contacts** kept outside the system address book. While locked, the app recognises them only through keyed HMAC tags and shows them as "Private contact".
-- **Fingerprint unlock (optional).** Fingerprint prompt first; after 3 unrecognised reads or "Use passcode" it falls back to the passcode. The vault key is wrapped by a per-use biometric Keystore key that is invalidated when a new fingerprint is enrolled. A failed fingerprint never opens the decoy — to show the decoy under coercion, tap "Use passcode" and type any wrong passcode.
+- **Caller names** from the phone's address book on incoming calls, in recents and in the private history.
+- **Fingerprint unlock (optional).** Works with Class 3 sensors (key unlocked by the fingerprint itself) and falls back to a hardware-bound key behind the system prompt on phones with Class 2 sensors. Fingerprint prompt first; after 3 unrecognised reads or "Use passcode" it falls back to the passcode. The vault key is wrapped by a per-use biometric Keystore key that is invalidated when a new fingerprint is enrolled. A failed fingerprint never opens the decoy — to show the decoy under coercion, tap "Use passcode" and type any wrong passcode.
 - **Voice assistant.** Auto-answers unknown and hidden callers, speaks a greeting with a synthetic voice and shows what the caller says (on-device recognition only). During any call you can type, or tap a quick phrase, and the phone speaks for you, so your own voice is never heard. Your own quick phrases, plus a rude-word filter with an editable list. Uses the phone's text-to-speech engine — for natural offline Piper voices install [SherpaTTS](https://f-droid.org/packages/org.woheller69.ttsengine/).
 - **Intrusion log** of wrong-passcode attempts.
 - **Hardening:** `FLAG_SECURE` (no screenshots or recents preview), tapjacking filter, hidden overlays, backups disabled, plaintext temp files shredded.

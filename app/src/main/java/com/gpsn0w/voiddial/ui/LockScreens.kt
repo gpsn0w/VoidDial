@@ -122,9 +122,10 @@ fun LockScreen(vault: Vault) {
     fun fingerprint() {
         val act = ctx as? android.app.Activity ?: return
         val iv = vault.biometricIv() ?: return
-        when (val init = com.gpsn0w.voiddial.core.Biometric.decryptCipher(iv)) {
+        val weakMode = vault.biometricWeak()
+        when (val init = com.gpsn0w.voiddial.core.Biometric.decryptCipher(iv, weakMode)) {
             is com.gpsn0w.voiddial.core.Biometric.Init.Ok ->
-                com.gpsn0w.voiddial.core.Biometric.prompt(act, tr("Unlock VoidDial", "Отключи VoidDial"), tr("Use passcode", "С парола"), init.cipher) { c ->
+                com.gpsn0w.voiddial.core.Biometric.prompt(act, tr("Unlock VoidDial", "Отключи VoidDial"), tr("Use passcode", "С парола"), init.cipher, weakMode) { c ->
                     if (c == null || !vault.unlockBiometric(c)) passcodeFocus()
                 }
             else -> {
@@ -199,7 +200,7 @@ fun SetupScreen(vault: Vault, onDone: () -> Unit) {
         Spacer(Modifier.height(28.dp))
         Feature(Icons.Filled.Lock, tr("Passcode on every open", "Парола при всяко отваряне"), tr("Recordings, private contacts and history stay encrypted until you unlock.", "Записите, личните контакти и историята остават криптирани, докато не отключиш."))
         Feature(VIcons.Shield, tr("Silent decoy", "Тиха примамка"), tr("A wrong passcode opens an empty, fully working dialer. There is no error message to give it away.", "Грешна парола отваря празен, напълно работещ dialer. Няма съобщение за грешка, което да те издаде."))
-        Feature(VIcons.Block, tr("Self-destruct", "Самоунищожение"), tr("Optional panic passcode and failed-attempt limit instantly crypto-shred the vault.", "Паник парола и лимит на грешните опити по желание — унищожават сейфа мигновено и безвъзвратно."))
+        Feature(VIcons.Block, tr("Fake decoy", "Фалшива примамка"), tr("A wrong passcode opens a believable phone with fake contacts and calls. Nothing is ever deleted.", "Грешна парола отваря правдоподобен телефон с фалшиви контакти и обаждания. Нищо не се изтрива."))
         Spacer(Modifier.height(24.dp))
         PasscodeField(p1, { p1 = it }, tr("Create passcode", "Създай парола"))
         Spacer(Modifier.height(12.dp))

@@ -3,6 +3,7 @@
 package com.gpsn0w.voiddial.ui
 
 import com.gpsn0w.voiddial.core.tr
+import com.gpsn0w.voiddial.core.Decoy
 import android.app.role.RoleManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -145,8 +146,8 @@ fun HomeScreen(vault: Vault, decoy: Boolean, pendingNumber: MutableState<String?
             }
             when (tab) {
                 Tab.KEYPAD -> KeypadTab(vault, decoy, number) { number = it }
-                Tab.RECENTS -> RecentsTab(vault, decoy, refresh)
-                Tab.CONTACTS -> ContactsTab(vault, decoy, refresh) { refresh++ }
+                Tab.RECENTS -> RecentsTab(vault, decoy, refresh) { pendingNumber.value = it }
+                Tab.CONTACTS -> ContactsTab(vault, decoy, refresh, onPick = { pendingNumber.value = it }) { refresh++ }
                 Tab.VAULT -> VaultTab(vault)
                 Tab.TOOLS -> ToolsTab(vault)
             }
@@ -213,17 +214,21 @@ private fun KeypadTab(vault: Vault, decoy: Boolean, number: String, onNumber: (S
 private data class RecentRow(val number: String, val name: String?, val kind: LogKind, val time: Long, val duration: Long, val private: Boolean, val sysId: Long?)
 
 @Composable
-private fun RecentsTab(vault: Vault, decoy: Boolean, refresh: Int) {
+private fun RecentsTab(vault: Vault, decoy: Boolean, refresh: Int, onPick: (String) -> Unit) {
     val ctx = LocalContext.current
     var bump by remember { mutableIntStateOf(0) }
     val rows by produceState<List<RecentRow>?>(null, refresh, bump, decoy) {
-        value = if (decoy) emptyList() else withContext(Dispatchers.IO) {
+        value = if (decoy) {
+            if (Decoy.enabled(ctx)) withContext(Dispatchers.IO) {
+                Decoy.recents(ctx).map { RecentRow(it.number, it.name, it.kind, it.time, it.durationSec, false, null) }
+            } else emptyList()
+        } else withContext(Dispatchers.IO) {
             val names = vault.contacts().associate { Crypto.normalize(it.number) to it.name }
             val sys = CallLogTools.read(ctx).map {
-                RecentRow(it.number, names[Crypto.normalize(it.number)] ?: it.name, CallLogTools.kindOf(it.type), it.date, it.duration, names.containsKey(Crypto.normalize(it.number)), it.id)
+                RecentRow(it.number, names[Crypto.normalize(it.number)] ?: it.name ?: Phone.contactName(ctx, it.number), CallLogTools.kindOf(it.type), it.date, it.duration, names.containsKey(Crypto.normalize(it.number)), it.id)
             }
             val priv = vault.log().filter { it.kind in setOf(LogKind.INCOMING, LogKind.OUTGOING, LogKind.MISSED, LogKind.REJECTED) }.map {
-                RecentRow(it.number, names[Crypto.normalize(it.number)], it.kind, it.time, it.durationSec, true, null)
+                RecentRow(it.number, names[Crypto.normalize(it.number)] ?: Phone.contactName(ctx, it.number), it.kind, it.time, it.durationSec, true, null)
             }
             (sys + priv).sortedByDescending { it.time }
         }
@@ -235,7 +240,8 @@ private fun RecentsTab(vault: Vault, decoy: Boolean, refresh: Int) {
         list.isEmpty() -> EmptyState(VIcons.History, tr("No recent calls", "Няма скорошни обаждания"), tr("Your call history will appear here.", "Историята на обажданията ще се появи тук."))
         else -> LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
             items(list, key = { "${it.time}-${it.number}-${it.sysId}" }) { r ->
-                CallRow(r, onClick = { Phone.call(ctx, r.number) }, onLong = { if (r.sysId != null) confirm = r })
+                // Decoy numbers are made up: never dial them directly, just put them on the keypad.
+                CallRow(r, onClick = { if (decoy) onPick(r.number) else Phone.call(ctx, r.number) }, onLong = { if (!decoy && r.sysId != null) confirm = r })
             }
         }
     }
@@ -287,7 +293,7 @@ private fun CallRow(r: RecentRow, onClick: () -> Unit, onLong: () -> Unit) {
 
 // ------------------------------------------------------------------------------------ contacts
 @Composable
-private fun ContactsTab(vault: Vault, decoy: Boolean, refresh: Int, onChanged: () -> Unit) {
+private fun ContactsTab(vault: Vault, decoy: Boolean, refresh: Int, onPick: (String) -> Unit, onChanged: () -> Unit) {
     val ctx = LocalContext.current
     var q by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
@@ -297,6 +303,27 @@ private fun ContactsTab(vault: Vault, decoy: Boolean, refresh: Int, onChanged: (
     }
     val sys by produceState(emptyList<SysContact>(), refresh, decoy) {
         value = if (decoy) emptyList() else withContext(Dispatchers.IO) { Phone.contacts(ctx) }
+    }
+    if (decoy && Decoy.enabled(ctx)) {
+        val fake = remember { Decoy.contacts(ctx) }
+        val shown = fake.filter { q.isBlank() || it.name.contains(q, true) || it.number.filter(Char::isDigit).contains(q.filter(Char::isDigit).ifEmpty { "\u0000" }) }
+        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+            item {
+                OutlinedTextField(
+                    q, { q = it }, placeholder = { Text(tr("Search contacts", "Търси контакти")) },
+                    leadingIcon = { Icon(Icons.Filled.Search, null, tint = VD.Muted) },
+                    singleLine = true, shape = RoundedCornerShape(28.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = VD.Surface, unfocusedContainerColor = VD.Surface,
+                        unfocusedBorderColor = Color.Transparent, focusedBorderColor = VD.Accent
+                    ),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
+            item { SectionLabel(tr("Phone contacts", "Контакти в телефона")) }
+            items(shown, key = { "d" + it.name + it.number }) { c -> ContactRow(c.name, c.number, false, { onPick(c.number) }, {}) }
+        }
+        return
     }
     if (decoy) { EmptyState(VIcons.Contacts, tr("No contacts", "Няма контакти"), tr("Contacts you add will appear here.", "Контактите, които добавиш, ще се появят тук.")); return }
 

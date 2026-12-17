@@ -71,7 +71,7 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
     var purge by remember { mutableIntStateOf(p.purgeDays) }
     var autoLock by remember { mutableIntStateOf(p.autoLockSec) }
     var lockOff by remember { mutableStateOf(p.lockOnScreenOff) }
-    var wipeAfter by remember { mutableIntStateOf(p.wipeAfter) }
+    var decoyFake by remember { mutableStateOf(p.decoyFake) }
     var language by remember { mutableIntStateOf(p.language) }
     var bio by remember { mutableStateOf(vault.hasBiometric()) }
     var wordFilter by remember { mutableStateOf(p.wordFilter) }
@@ -165,24 +165,38 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
                         "Отваря истинския сейф. Ако някой те принуди, натисни „С парола“ и въведи грешна парола — отваря се празната примамка."), bio) { on ->
                     if (!on) { vault.disableBiometric(); bio = false; return@ToggleRow }
                     val act = ctx as? android.app.Activity
-                    val cipher = com.gpsn0w.voiddial.core.Biometric.encryptCipher()
-                    if (act == null || cipher == null || !com.gpsn0w.voiddial.core.Biometric.available(ctx)) {
-                        android.widget.Toast.makeText(ctx, tr("Add a fingerprint in the phone's settings first.", "Първо добави пръстов отпечатък в настройките на телефона."), android.widget.Toast.LENGTH_LONG).show()
+                    val B = com.gpsn0w.voiddial.core.Biometric
+                    B.problem(ctx)?.let { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_LONG).show(); return@ToggleRow }
+                    val weakMode = !B.strong(ctx)
+                    val cipher = B.encryptCipher(weakMode)
+                    if (act == null || cipher == null) {
+                        android.widget.Toast.makeText(ctx, tr("Couldn't create the fingerprint key on this phone.", "Не успях да създам ключ за отпечатъка на този телефон."), android.widget.Toast.LENGTH_LONG).show()
                         return@ToggleRow
                     }
-                    com.gpsn0w.voiddial.core.Biometric.prompt(act, tr("Confirm fingerprint", "Потвърди отпечатъка"), tr("Cancel", "Отказ"), cipher) { c ->
-                        bio = c != null && vault.enableBiometric(c)
+                    B.prompt(act, tr("Confirm fingerprint", "Потвърди отпечатъка"), tr("Cancel", "Отказ"), cipher, weakMode) { c ->
+                        bio = c != null && vault.enableBiometric(c, weakMode)
                         if (!bio) com.gpsn0w.voiddial.core.Biometric.deleteKey()
                     }
                 }
                 SettingRow(tr("Change passcode", "Смяна на паролата"), null) { dialog = "change" }
             }
             Card {
-                CardTitle(Icons.Filled.Warning, tr("Self-destruct", "Самоунищожение"), tr("Crypto-shred: device keys are destroyed, so nothing can be recovered.", "Крипто-унищожение: ключовете на устройството се изтриват и нищо не може да се възстанови."))
+                CardTitle(VIcons.Shield, tr("Decoy", "Примамка"),
+                    tr("A wrong passcode never deletes anything. It quietly opens a decoy dialer, and every attempt is logged in Vault → Security.",
+                        "Грешна парола никога не трие нищо. Тихо отваря примамка, а всеки опит се записва в Сейф → Сигурност."))
                 Spacer(Modifier.height(8.dp))
-                ChoiceRow(tr("Wipe after failed attempts", "Изтриване след грешни опити"), listOf(0 to tr("Never", "Никога"), 5 to tr("5 attempts", "5 опита"), 10 to tr("10 attempts", "10 опита"), 20 to tr("20 attempts", "20 опита")), wipeAfter,
-                    hint = tr("Wrong attempts still open the decoy — the intruder never sees a counter", "Грешните опити пак отварят примамката — натрапникът никога не вижда брояч")) { wipeAfter = it; p.wipeAfter = it }
-                SettingRow(tr("Panic passcode", "Паник парола"), if (hasPanic) tr("On — typing it at the lock screen silently wipes the vault", "Включена — въвеждането ѝ на заключения екран тихо изтрива сейфа") else tr("Off", "Изключено")) { dialog = "panic" }
+                ToggleRow(tr("Fake contacts & history", "Фалшиви контакти и история"),
+                    tr("The decoy looks like a normally used phone instead of an empty one", "Примамката изглежда като нормално ползван телефон, а не празен"), decoyFake) { decoyFake = it; p.decoyFake = it }
+                if (decoyFake) {
+                    key(listsBump) {
+                        SettingRow(tr("Fake contacts", "Фалшиви контакти"),
+                            com.gpsn0w.voiddial.core.Decoy.contacts(ctx).size.toString() + " · " + tr("edit names and numbers", "редактирай имена и номера")) { dialog = "decoy" }
+                    }
+                    SettingRow(tr("Generate new fake data", "Генерирай нови фалшиви данни"), tr("New random names, numbers and call history", "Нови случайни имена, номера и история")) {
+                        com.gpsn0w.voiddial.core.Decoy.regenerate(ctx); listsBump++
+                        Toast.makeText(ctx, tr("New fake data ready", "Готови са нови фалшиви данни"), Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
             Card {
                 CardTitle(Icons.Filled.Settings, tr("System", "Система"))
@@ -203,7 +217,10 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
 
     when (dialog) {
         "change" -> ChangePasscodeDialog(vault) { hasPanic = vault.hasWipePassword(); dialog = null }
-        "panic" -> PanicDialog(vault, hasPanic) { hasPanic = vault.hasWipePassword(); dialog = null }
+        "decoy" -> ListDialog(
+            tr("Fake contacts", "Фалшиви контакти"), tr("One per line: Name | number. Leave empty for generated ones.", "По един на ред: Име | номер. Остави празно за генерирани."),
+            com.gpsn0w.voiddial.core.Decoy.contacts(ctx).joinToString("\n") { it.name + " | " + it.number }, "",
+            onSave = { p.decoyContacts = it }) { dialog = null; listsBump++ }
         "greeting" -> GreetingDialog(p) { dialog = null }
         "phrases" -> ListDialog(
             tr("Quick phrases", "Бързи фрази"), tr("One phrase per line. Leave empty for the built-in set.", "По една фраза на ред. Остави празно за вградените."),
@@ -268,7 +285,7 @@ private fun ChangePasscodeDialog(vault: Vault, onClose: () -> Unit) {
                 busy = true
                 scope.launch {
                     val ok = withContext(Dispatchers.Default) { vault.changePassword(old.toCharArray(), n1.toCharArray()) }
-                    Toast.makeText(ctx, if (ok) tr("Passcode changed. Set your panic passcode again if you used one.", "Паролата е сменена. Задай паник паролата отново, ако използваше такава.") else tr("Current passcode is incorrect", "Текущата парола е грешна"), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, if (ok) tr("Passcode changed", "Паролата е сменена") else tr("Current passcode is incorrect", "Текущата парола е грешна"), Toast.LENGTH_SHORT).show()
                     busy = false
                     if (ok) onClose()
                 }

@@ -45,6 +45,17 @@ object Phone {
         out.values.toList()
     }.getOrDefault(emptyList())
 
+    /** Name from the phone's address book for [number], or null (also when contacts permission is missing). */
+    fun contactName(ctx: Context, number: String): String? {
+        if (number.isBlank() || !has(ctx, Manifest.permission.READ_CONTACTS)) return null
+        return runCatching {
+            ctx.contentResolver.query(
+                android.net.Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, android.net.Uri.encode(number)),
+                arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null
+            )?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+    }
+
     val runtimePerms: Array<String> get() = buildList {
         add(Manifest.permission.CALL_PHONE); add(Manifest.permission.READ_PHONE_STATE)
         add(Manifest.permission.READ_CONTACTS); add(Manifest.permission.RECORD_AUDIO)

@@ -205,6 +205,7 @@ private fun Recordings(vault: Vault) {
 
 @Composable
 private fun LogList(vault: Vault, kinds: Set<LogKind>, icon: ImageVector, emptyTitle: String, emptyBody: String) {
+    val ctx = LocalContext.current
     var bump by remember { mutableIntStateOf(0) }
     var clearing by remember { mutableStateOf(false) }
     val list by produceState<List<PrivateLogEntry>?>(null, bump) { value = withContext(Dispatchers.IO) { vault.log().filter { it.kind in kinds } } }
@@ -236,7 +237,7 @@ private fun LogList(vault: Vault, kinds: Set<LogKind>, icon: ImageVector, emptyT
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    val title = if (e.kind == LogKind.INTRUSION) tr("Unlock attempt", "Опит за отключване") else names[Crypto.normalize(e.number)] ?: e.number.ifBlank { tr("Hidden number", "Скрит номер") }
+                    val title = if (e.kind == LogKind.INTRUSION) tr("Unlock attempt", "Опит за отключване") else names[Crypto.normalize(e.number)] ?: remember(e.number) { Phone.contactName(ctx, e.number) } ?: e.number.ifBlank { tr("Hidden number", "Скрит номер") }
                     Text(title, style = MaterialTheme.typography.titleMedium, color = VD.Text)
                     Text(buildString {
                         append(label); append(" · "); append(fmtFull(e.time))

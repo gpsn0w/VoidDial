@@ -28,13 +28,39 @@ import javax.crypto.spec.GCMParameterSpec
  */
 object Biometric {
     private const val ALIAS = "vd_bio"
+    /** Fallback for phones whose sensor is only Class 2 ("weak"): such sensors can't unlock
+     *  Keystore keys, so the key is hardware-bound but released after the system prompt. */
+    private const val ALIAS_WEAK = "vd_bio_w"
     private fun ks() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
 
-    fun available(ctx: Context): Boolean = runCatching {
+    /** Class 3 sensor that can unlock Keystore keys. */
+    fun strong(ctx: Context): Boolean = runCatching {
         val bm = ctx.getSystemService(BiometricManager::class.java)
         if (Build.VERSION.SDK_INT >= 30) bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
         else @Suppress("DEPRECATION") bm.canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS
     }.getOrDefault(false)
+
+    fun weak(ctx: Context): Boolean = Build.VERSION.SDK_INT >= 30 && runCatching {
+        ctx.getSystemService(BiometricManager::class.java)
+            .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS
+    }.getOrDefault(false)
+
+    fun available(ctx: Context): Boolean = strong(ctx) || weak(ctx)
+
+    /** Why it can't be enabled, for a helpful message (null = it can). */
+    fun problem(ctx: Context): String? {
+        if (available(ctx)) return null
+        val code = runCatching {
+            val bm = ctx.getSystemService(BiometricManager::class.java)
+            if (Build.VERSION.SDK_INT >= 30) bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+            else @Suppress("DEPRECATION") bm.canAuthenticate()
+        }.getOrDefault(-1)
+        return when (code) {
+            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> com.gpsn0w.voiddial.core.tr("No fingerprint is set up. Add one in the phone's Settings → Security.", "Няма записан отпечатък. Добави от Настройки на телефона → Сигурност.")
+            BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE, BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE -> com.gpsn0w.voiddial.core.tr("The fingerprint sensor is not available right now.", "Сензорът за отпечатък не е достъпен в момента.")
+            else -> com.gpsn0w.voiddial.core.tr("Fingerprint can't be used on this phone (code $code).", "Отпечатъкът не може да се ползва на този телефон (код $code).")
+        }
+    }
 
     private fun newKey(strongBox: Boolean): SecretKey {
         val b = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -56,24 +82,36 @@ object Biometric {
             catch (_: Exception) { newKey(false) }
     }
 
-    fun deleteKey() { runCatching { ks().deleteEntry(ALIAS) } }
+    fun deleteKey() { runCatching { ks().deleteEntry(ALIAS) }; runCatching { ks().deleteEntry(ALIAS_WEAK) } }
+
+    private fun weakKey(create: Boolean): SecretKey? {
+        (ks().getKey(ALIAS_WEAK, null) as? SecretKey)?.let { return it }
+        if (!create) return null
+        fun gen(sb: Boolean): SecretKey {
+            val b = KeyGenParameterSpec.Builder(ALIAS_WEAK, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256)
+            if (sb) b.setIsStrongBoxBacked(true)
+            return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply { init(b.build()) }.generateKey()
+        }
+        return try { gen(true) } catch (_: Exception) { gen(false) }
+    }
 
     /** Cipher for enabling (encrypt). Recreates the key so an old enrolment can't be reused. */
-    fun encryptCipher(): Cipher? = runCatching {
+    fun encryptCipher(weakMode: Boolean = false): Cipher? = runCatching {
         deleteKey()
-        Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key(true)) }
+        Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, if (weakMode) weakKey(true) else key(true)) }
     }.getOrNull()
 
     sealed class Init { class Ok(val cipher: Cipher) : Init(); object Invalidated : Init(); object Missing : Init() }
 
-    fun decryptCipher(iv: ByteArray): Init = try {
-        val k = key(false) ?: return Init.Missing
+    fun decryptCipher(iv: ByteArray, weakMode: Boolean = false): Init = try {
+        val k = (if (weakMode) weakKey(false) else key(false)) ?: return Init.Missing
         Init.Ok(Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, k, GCMParameterSpec(128, iv)) })
     } catch (_: KeyPermanentlyInvalidatedException) { deleteKey(); Init.Invalidated }
     catch (_: Exception) { Init.Missing }
 
     /** Shows the system fingerprint dialog bound to [cipher]; the cipher is usable only on success. */
-    fun prompt(activity: Activity, title: String, negative: String, cipher: Cipher, maxFails: Int = 3, onResult: (Cipher?) -> Unit) {
+    fun prompt(activity: Activity, title: String, negative: String, cipher: Cipher, weakMode: Boolean = false, maxFails: Int = 3, onResult: (Cipher?) -> Unit) {
         val cancel = CancellationSignal()
         var fails = 0
         var done = false
@@ -83,15 +121,17 @@ object Biometric {
             .setTitle(title)
             .setNegativeButton(negative, exec) { _, _ -> finish(null) }
             .setConfirmationRequired(false)
-        if (Build.VERSION.SDK_INT >= 30) b.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
-        runCatching {
-            b.build().authenticate(BiometricPrompt.CryptoObject(cipher), cancel, exec,
-                object : BiometricPrompt.AuthenticationCallback() {
-                    override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) = finish(r.cryptoObject?.cipher)
+        if (Build.VERSION.SDK_INT >= 30) b.setAllowedAuthenticators(
+            if (weakMode) BiometricManager.Authenticators.BIOMETRIC_WEAK else BiometricManager.Authenticators.BIOMETRIC_STRONG)
+        val cb = object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) = finish(if (weakMode) cipher else r.cryptoObject?.cipher)
                     override fun onAuthenticationError(code: Int, msg: CharSequence) = finish(null)
                     // Finger not recognised: after a few tries go straight to the passcode.
                     override fun onAuthenticationFailed() { if (++fails >= maxFails) { cancel.cancel(); finish(null) } }
-                })
+                }
+        runCatching {
+            if (weakMode) b.build().authenticate(cancel, exec, cb)
+            else b.build().authenticate(BiometricPrompt.CryptoObject(cipher), cancel, exec, cb)
         }.onFailure { finish(null) }
     }
 }

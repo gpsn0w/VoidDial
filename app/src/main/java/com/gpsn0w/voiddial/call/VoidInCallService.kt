@@ -51,8 +51,13 @@ class VoidInCallService : InCallService() {
     override fun onCreate() { super.onCreate(); CallManager.service = this }
     override fun onDestroy() { CallManager.service = null; super.onDestroy() }
 
-    private fun label(number: String): String =
-        if (Vault(this).isVaultNumber(number)) tr("Private contact", "Личен контакт") else number.ifBlank { tr("Unknown", "Неизвестен") }
+    /** Vault names only while unlocked; otherwise the address-book name, else the number. */
+    private fun label(number: String): String {
+        val vault = Vault(this)
+        if (vault.isVaultNumber(number))
+            return (if (com.gpsn0w.voiddial.core.Session.isReal) vault.nameFor(number) else null) ?: tr("Private contact", "Личен контакт")
+        return com.gpsn0w.voiddial.ui.Phone.contactName(this, number) ?: number.ifBlank { tr("Unknown", "Неизвестен") }
+    }
 
     override fun onCallAdded(call: Call) {
         started[call] = System.currentTimeMillis()

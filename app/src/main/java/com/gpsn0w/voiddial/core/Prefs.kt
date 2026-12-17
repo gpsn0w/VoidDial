@@ -32,6 +32,11 @@ class Prefs(ctx: Context) {
     /** User's own quick phrases, one per line (empty = built-in set). */
     var phrases by StrPref("phrases", "")
     var wordFilter by BoolPref("word_filter", true)
+    /** Decoy (wrong passcode) shows fake contacts + history instead of an empty dialer. */
+    var decoyFake by BoolPref("decoy_fake", true)
+    var decoySeed by LongPref("decoy_seed", 0L)
+    /** User-edited fake contacts, "Name | number" per line (empty = generated). */
+    var decoyContacts by StrPref("decoy_contacts", "")
     /** Blocked word stems, one per line (empty = built-in list). */
     var blockedWords by StrPref("blocked_words", "")
     /** pitch / rate in percent (100 = normal) */
@@ -54,6 +59,10 @@ class Prefs(ctx: Context) {
     private inner class IntPref(val k: String, val d: Int) {
         operator fun getValue(t: Any?, pr: kotlin.reflect.KProperty<*>) = p.getInt(k, d)
         operator fun setValue(t: Any?, pr: kotlin.reflect.KProperty<*>, v: Int) { p.edit().putInt(k, v).commit() }
+    }
+    private inner class LongPref(val k: String, val d: Long) {
+        operator fun getValue(t: Any?, pr: kotlin.reflect.KProperty<*>) = p.getLong(k, d)
+        operator fun setValue(t: Any?, pr: kotlin.reflect.KProperty<*>, v: Long) { p.edit().putLong(k, v).commit() }
     }
     private inner class BoolPref(val k: String, val d: Boolean) {
         operator fun getValue(t: Any?, pr: kotlin.reflect.KProperty<*>) = p.getBoolean(k, d)
