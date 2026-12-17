@@ -79,6 +79,7 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
     var screenMode by remember { mutableIntStateOf(p.screenMode) }
     var screenDelay by remember { mutableIntStateOf(p.screenDelaySec) }
     var pitch by remember { mutableIntStateOf(p.ttsPitch) }
+    var route by remember { mutableIntStateOf(p.audioRoute) }
     var voiceName by remember { mutableStateOf(p.ttsVoice) }
     LaunchedEffect(Unit) { VoiceAssistant.init(ctx) }
     val ttsReady by VoiceAssistant.ready.collectAsState()
@@ -133,9 +134,14 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
                         VoiceAssistant.speak(ctx, tr("This is how I sound.", "Така звучи този глас."))
                     }
                 }
-                ChoiceRow(tr("Pitch", "Височина на гласа"), listOf(70 to tr("Low", "Нисък"), 100 to tr("Normal", "Нормален"), 135 to tr("High", "Висок")), pitch) {
+                ChoiceRow(tr("Voice", "Глас"), listOf(100 to tr("Female", "Женски"), 72 to tr("Male", "Мъжки"), 58 to tr("Deep", "Дълбок")), pitch,
+                    hint = tr("Built-in Bulgarian voice is female; male/deep lower its pitch. For a real male voice install SherpaTTS (Piper \"Dimitar\").",
+                        "Вграденият български глас е женски; „Мъжки“ и „Дълбок“ му снижават тона. За истински мъжки глас инсталирай SherpaTTS (Piper „Dimitar“).")) {
                     pitch = it; p.ttsPitch = it; VoiceAssistant.speak(ctx, tr("This is how I sound.", "Така звучи този глас."))
                 }
+                ChoiceRow(tr("Sound channel in a call", "Звуков канал по време на разговор"),
+                    listOf(0 to tr("Alarm", "Аларма"), 1 to tr("Call", "Разговор"), 2 to tr("Media", "Медия"), 3 to tr("Assistant", "Асистент")), route,
+                    hint = tr("If the other side can't hear the voice, try another channel — phones differ.", "Ако отсреща не чуват гласа, пробвай друг канал — телефоните са различни.")) { route = it; p.audioRoute = it }
                 key(listsBump) {
                     SettingRow(tr("Quick phrases", "Бързи фрази"),
                         VoiceAssistant.quickPhrases(ctx).size.toString() + " · " + tr("your own words, one per line", "твои думи, по една на ред")) { dialog = "phrases" }

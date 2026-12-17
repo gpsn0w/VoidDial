@@ -90,17 +90,22 @@ object VoiceAssistant {
         val f = fileFor(id) ?: return next()
         val mp = MediaPlayer()
         runCatching {
-            // During a call Android mutes USAGE_MEDIA players, so speak on the call's own stream
-            // (follows the call route, i.e. the loudspeaker the microphone picks up).
+            // Without root the voice reaches the caller acoustically: loudspeaker -> microphone.
+            // Phones differ in which stream their echo canceller removes from the uplink, so the
+            // stream is selectable. Alarm is the default: never muted in a call, always on the speaker.
             val inCall = com.gpsn0w.voiddial.call.CallManager.calls.value.isNotEmpty()
-            mp.setAudioAttributes(AudioAttributes.Builder()
-                .setUsage(if (inCall) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA)
+            val route = if (inCall) appCtx?.let { Prefs(it).audioRoute } ?: 0 else 2
+            val (usage, stream) = when (route) {
+                1 -> AudioAttributes.USAGE_VOICE_COMMUNICATION to android.media.AudioManager.STREAM_VOICE_CALL
+                2 -> AudioAttributes.USAGE_MEDIA to android.media.AudioManager.STREAM_MUSIC
+                3 -> AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY to android.media.AudioManager.STREAM_ACCESSIBILITY
+                else -> AudioAttributes.USAGE_ALARM to android.media.AudioManager.STREAM_ALARM
+            }
+            mp.setAudioAttributes(AudioAttributes.Builder().setUsage(usage)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             if (inCall) appCtx?.getSystemService(android.media.AudioManager::class.java)?.let { am ->
-                // Make sure the call stream isn't near-silent.
-                val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_VOICE_CALL)
-                if (am.getStreamVolume(android.media.AudioManager.STREAM_VOICE_CALL) < max * 3 / 4)
-                    runCatching { am.setStreamVolume(android.media.AudioManager.STREAM_VOICE_CALL, max * 3 / 4, 0) }
+                // Full volume: the microphone has to pick it up clearly.
+                runCatching { am.setStreamVolume(stream, am.getStreamMaxVolume(stream), 0) }
             }
             mp.setDataSource(f.path); mp.prepare()
             mp.setOnCompletionListener { it.release(); player = null; f.delete(); next() }

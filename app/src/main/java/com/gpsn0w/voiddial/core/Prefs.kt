@@ -41,6 +41,8 @@ class Prefs(ctx: Context) {
     var blockedWords by StrPref("blocked_words", "")
     /** pitch / rate in percent (100 = normal) */
     var ttsPitch by IntPref("tts_pitch", 100)
+    /** Where the assistant's voice plays during a call: 0 alarm, 1 call, 2 media, 3 assistant. */
+    var audioRoute by IntPref("audio_route", 0)
     var ttsRate by IntPref("tts_rate", 100)
     /** 0 = system, 1 = English, 2 = Bulgarian */
     var language by IntPref("language", 0)

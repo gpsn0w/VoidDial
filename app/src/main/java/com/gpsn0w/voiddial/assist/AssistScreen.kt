@@ -1,5 +1,7 @@
 package com.gpsn0w.voiddial.assist
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.clickable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -126,6 +128,22 @@ fun AssistScreen(
                     "Пиши и телефонът говори вместо теб. Не говори, за да не се чуе гласът ти."),
                 style = MaterialTheme.typography.bodyMedium, color = VD.Amber
             )
+        }
+
+        if (!typing) {
+            val ctx2 = androidx.compose.ui.platform.LocalContext.current
+            var route by remember { mutableIntStateOf(com.gpsn0w.voiddial.core.Prefs(ctx2).audioRoute) }
+            val names = listOf(tr("Alarm", "Аларма"), tr("Call", "Разговор"), tr("Media", "Медия"), tr("Assistant", "Асистент"))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(tr("Not heard? Channel:", "Не те чуват? Канал:"), style = MaterialTheme.typography.bodyMedium, color = VD.Muted, modifier = Modifier.weight(1f))
+                Box(
+                    Modifier.clip(RoundedCornerShape(50)).background(VD.Surface2)
+                        .clickable {
+                            route = (route + 1) % 4; com.gpsn0w.voiddial.core.Prefs(ctx2).audioRoute = route
+                            VoiceAssistant.speak(ctx2, tr("Can you hear me?", "Чувате ли ме?"))
+                        }.padding(horizontal = 14.dp, vertical = 8.dp)
+                ) { Text(names[route] + "  ⟳", style = MaterialTheme.typography.labelLarge, color = VD.Accent) }
+            }
         }
 
         // transcript
