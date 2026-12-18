@@ -19,8 +19,8 @@ android {
     applicationId = "com.gpsn0w.voiddial"
     minSdk = 29
     targetSdk = 36
-    versionCode = 19
-    versionName = "0.9.6"
+    versionCode = 20
+    versionName = "0.9.7"
   }
 
   // Google Play: `./gradlew bundleRelease -Pplay` signs the AAB with the upload key kept outside the
