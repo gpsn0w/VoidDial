@@ -114,7 +114,7 @@ class Vault(private val ctx: Context) {
     fun enableBiometric(cipher: javax.crypto.Cipher, weakMode: Boolean = false): Boolean = runCatching {
         val priv = Session.privateKey ?: return false
         val ct = cipher.doFinal(priv.encoded)
-        writeMeta(readMeta().put("wbio", b64(ct)).put("bio_iv", b64(cipher.iv)).put("bio_weak", weakMode).put("bio_dev", android.os.Build.VERSION.SDK_INT >= 30 && !weakMode))
+        writeMeta(readMeta().put("wbio", b64(ct)).put("bio_iv", b64(cipher.iv)).put("bio_weak", weakMode).put("bio_dev", false))
         true
     }.getOrDefault(false)
 

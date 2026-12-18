@@ -21,7 +21,7 @@ fun enableFingerprint(act: Activity, vault: Vault, onDone: (Boolean) -> Unit) {
         onDone(false); return
     }
     Biometric.prompt(act, tr("Confirm fingerprint", "Потвърди отпечатъка"), tr("Cancel", "Отказ"), cipher, weakMode,
-        device = Biometric.deviceCredential(act, weakMode)) { c ->
+        device = false) { c ->
         val ok = c != null && vault.enableBiometric(c, weakMode)
         if (!ok) {
             Biometric.deleteKey()
