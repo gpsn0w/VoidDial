@@ -146,9 +146,10 @@ fun LockScreen(vault: Vault) {
             "Отпечатъците на телефона са променени. Отключи с паролата и включи отново отключването с пръст.")
     }
 
-    // Silent sensor listening while we're on screen (fingerprint-only phones).
+    // Sensor listening starts only after the logo is tapped: on under-display sensors (Pixel) the
+    // system draws a fingerprint icon while an app listens, and the start screen must show only the logo.
     if (bioOn && fpOnly) {
-        val active = resumed.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) && windowInfo.isWindowFocused
+        val active = showPass && resumed.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) && windowInfo.isWindowFocused
         androidx.compose.runtime.DisposableEffect(active) {
             var signal: android.os.CancellationSignal? = null
             if (active) {
@@ -194,7 +195,8 @@ fun LockScreen(vault: Vault) {
     }
 
     LaunchedEffect(showPass) {
-        if (showPass) {
+        // With fingerprint on, keep the keyboard down so the sensor stays free; tap the field to type.
+        if (showPass && !(bioOn && fpOnly)) {
             androidx.compose.runtime.snapshotFlow { windowInfo.isWindowFocused }.first { it }
             delay(150); runCatching { focus.requestFocus() }; keyboard?.show()
         }
@@ -232,7 +234,12 @@ fun LockScreen(vault: Vault) {
                 exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically()
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Spacer(Modifier.height(32.dp))
+                    if (bioOn && fpOnly) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(tr("Touch the sensor or enter the passcode", "Докосни сензора или въведи паролата"),
+                            style = MaterialTheme.typography.bodyMedium, color = VD.Muted, textAlign = TextAlign.Center)
+                    }
+                    Spacer(Modifier.height(if (bioOn && fpOnly) 22.dp else 32.dp))
                     PasscodeField(pass, { pass = it }, tr("Passcode", "Парола"), Modifier.focusRequester(focus), onDone = ::submit)
                     Spacer(Modifier.height(16.dp))
                     PrimaryButton(tr("Unlock", "Отключи"), enabled = pass.isNotEmpty(), busy = busy, onClick = ::submit)
