@@ -1,6 +1,14 @@
+import java.util.Properties
+
 plugins {
   id("com.android.application")
   id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// Play upload key, kept outside the repo.
+val uploadProps = Properties().apply {
+  val f = File(System.getProperty("user.home"), ".voiddial/upload.properties")
+  if (f.exists()) f.inputStream().use { load(it) }
 }
 
 android {
@@ -11,8 +19,19 @@ android {
     applicationId = "com.gpsn0w.voiddial"
     minSdk = 29
     targetSdk = 36
-    versionCode = 11
-    versionName = "0.7.0"
+    versionCode = 12
+    versionName = "0.8.0"
+  }
+
+  // Google Play: `./gradlew bundleRelease -Pplay` signs the AAB with the upload key kept outside the
+  // repo (~/.voiddial/upload.properties). GitHub APKs keep their current key so installs can update.
+  signingConfigs {
+    if (uploadProps.isNotEmpty()) create("upload") {
+      storeFile = file(uploadProps.getProperty("storeFile"))
+      storePassword = uploadProps.getProperty("storePassword")
+      keyAlias = uploadProps.getProperty("keyAlias")
+      keyPassword = uploadProps.getProperty("keyPassword")
+    }
   }
 
   buildTypes {
@@ -20,7 +39,8 @@ android {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      signingConfig = signingConfigs.getByName("debug")
+      signingConfig = if (project.hasProperty("play") && uploadProps.isNotEmpty()) signingConfigs.getByName("upload")
+        else signingConfigs.getByName("debug")
     }
   }
   compileOptions {

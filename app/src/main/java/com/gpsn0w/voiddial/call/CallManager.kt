@@ -33,8 +33,16 @@ object CallManager {
     fun number(call: Call): String =
         call.details?.handle?.schemeSpecificPart ?: ""
 
+    /** A real or fake call is on: the vault must not lock underneath it (the screen goes off at the ear). */
+    @Volatile var fakeCallActive = false
+    val busy get() = _calls.value.isNotEmpty() || fakeCallActive
+    /** When the last call ended (elapsedRealtime) — auto-lock counts away-time from here, not from the call start. */
+    @Volatile var lastCallEnd = 0L
+    fun callEnded() { lastCallEnd = android.os.SystemClock.elapsedRealtime() }
+
     @Suppress("DEPRECATION")
     fun refresh(all: List<Call>) {
+        if (all.isEmpty() && _calls.value.isNotEmpty()) callEnded()
         val old = _calls.value.associateBy { it.call }
         _calls.value = all.map { c ->
             val st = c.state

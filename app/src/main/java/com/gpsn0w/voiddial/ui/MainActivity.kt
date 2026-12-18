@@ -43,6 +43,9 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
 
     private fun handle(i: Intent?) {
+        if (i?.action == com.gpsn0w.voiddial.call.Notifications.ACTION_SHOW_RECENTS) {
+            com.gpsn0w.voiddial.call.CallActionReceiver.clearMissed(this); pendingNumber.value = RECENTS; return
+        }
         val d = i?.data ?: return
         if (d.scheme == "tel") pendingNumber.value = d.schemeSpecificPart
     }
@@ -51,9 +54,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (stoppedAt > 0 && Session.mode.value != Mode.LOCKED) {
-            val away = (SystemClock.elapsedRealtime() - stoppedAt) / 1000
+        if (stoppedAt > 0 && Session.mode.value != Mode.LOCKED && !com.gpsn0w.voiddial.call.CallManager.busy) {
+            // Time spent in a call doesn't count as being away.
+            val from = maxOf(stoppedAt, com.gpsn0w.voiddial.call.CallManager.lastCallEnd)
+            val away = (SystemClock.elapsedRealtime() - from) / 1000
             if (away >= Prefs(this).autoLockSec) VoidApp.lockNow(this)
         }
     }
 }
+
+/** Sent through pendingNumber to open the Recents tab (from the missed-call notification). */
+const val RECENTS = "#recents"

@@ -91,7 +91,10 @@ fun HomeScreen(vault: Vault, decoy: Boolean, pendingNumber: MutableState<String?
     var number by remember { mutableStateOf("") }
 
     LaunchedEffect(pendingNumber.value) {
-        pendingNumber.value?.let { number = it; tab = Tab.KEYPAD; pendingNumber.value = null }
+        pendingNumber.value?.let {
+            if (it == RECENTS) tab = Tab.RECENTS else { number = it; tab = Tab.KEYPAD }
+            pendingNumber.value = null
+        }
     }
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh++ }

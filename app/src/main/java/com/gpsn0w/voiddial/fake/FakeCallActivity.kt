@@ -43,6 +43,7 @@ class FakeCallActivity : ComponentActivity() {
         val name = intent.getStringExtra(FakeCall.EXTRA_NAME).orEmpty()
         val number = intent.getStringExtra(FakeCall.EXTRA_NUMBER).orEmpty()
         startRinging()
+        com.gpsn0w.voiddial.call.CallManager.fakeCallActive = true
         val proximity = com.gpsn0w.voiddial.ui.Proximity(this).also { prox = it }
 
         setContent {
@@ -150,5 +151,9 @@ class FakeCallActivity : ComponentActivity() {
     }
 
     private var prox: com.gpsn0w.voiddial.ui.Proximity? = null
-    override fun onDestroy() { prox?.set(false); stopRinging(); stopVoice(); super.onDestroy() }
+    override fun onDestroy() {
+        com.gpsn0w.voiddial.call.CallManager.fakeCallActive = false
+        com.gpsn0w.voiddial.call.CallManager.callEnded()
+        prox?.set(false); stopRinging(); stopVoice(); super.onDestroy()
+    }
 }

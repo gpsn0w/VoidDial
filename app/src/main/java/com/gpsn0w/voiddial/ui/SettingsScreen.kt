@@ -2,6 +2,8 @@
 
 package com.gpsn0w.voiddial.ui
 
+import android.net.Uri
+import android.content.Intent
 import com.gpsn0w.voiddial.core.tr
 import com.gpsn0w.voiddial.core.Lang
 import com.gpsn0w.voiddial.assist.VoiceAssistant
@@ -196,6 +198,25 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
                 }
             }
             Card {
+                val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?" }
+                CardTitle(VIcons.Update, tr("Updates", "Обновления"),
+                    tr("VoidDial has no internet permission, so it never checks by itself. Updates come from GitHub.",
+                        "VoidDial няма достъп до интернет и никога не проверява сам. Обновленията идват от GitHub."))
+                Spacer(Modifier.height(8.dp))
+                SettingRow(tr("Installed version", "Инсталирана версия"), version) {}
+                SettingRow(tr("Automatic updates (Obtainium)", "Автоматични обновления (Obtainium)"),
+                    tr("Obtainium watches GitHub and installs new versions for you", "Obtainium следи GitHub и инсталира новите версии вместо теб")) {
+                    val add = Intent(Intent.ACTION_VIEW, Uri.parse("obtainium://add/$REPO"))
+                    if (runCatching { ctx.startActivity(add) }.isFailure) {
+                        Toast.makeText(ctx, tr("Install Obtainium first, then tap this again.", "Първо инсталирай Obtainium, после пак натисни тук."), Toast.LENGTH_LONG).show()
+                        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ImranR98/Obtainium/releases/latest"))) }
+                    }
+                }
+                SettingRow(tr("Download the latest version", "Изтегли най-новата версия"), tr("Opens the release page in your browser", "Отваря страницата с версиите в браузъра")) {
+                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$REPO/releases/latest"))) }
+                }
+            }
+            Card {
                 CardTitle(Icons.Filled.Settings, tr("System", "Система"))
                 Spacer(Modifier.height(8.dp))
                 ChoiceRow(tr("Language", "Език"), listOf(0 to tr("Phone default", "Като телефона"), 1 to "English", 2 to "Български"), language) {
@@ -370,3 +391,5 @@ private fun ListDialog(title: String, hint: String, current: String, defaults: S
         dismissButton = { TextButton(onClick = { onSave(""); onDone() }) { Text(tr("Reset", "По подразбиране")) } }
     )
 }
+
+private const val REPO = "https://github.com/gpsn0w/VoidDial"

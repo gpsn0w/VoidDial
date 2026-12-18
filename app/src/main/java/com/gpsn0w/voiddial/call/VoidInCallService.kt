@@ -45,7 +45,7 @@ class VoidInCallService : InCallService() {
         VoiceAssistant.stopListening(); VoiceAssistant.stopSpeaking()
         CallManager.setScreening(false)
         CallManager.setSpeaker(false)
-        runCatching { androidx.core.app.ServiceCompat.stopForeground(this, androidx.core.app.ServiceCompat.STOP_FOREGROUND_DETACH) }
+        showCallNotification()
     }
 
     override fun onCreate() { super.onCreate(); CallManager.service = this }
@@ -59,18 +59,50 @@ class VoidInCallService : InCallService() {
         return com.gpsn0w.voiddial.ui.Phone.contactName(this, number) ?: number.ifBlank { tr("Unknown", "Неизвестен") }
     }
 
+    /**
+     * One foreground notification for the whole call (incoming → ongoing). A call-style notification
+     * that isn't from a foreground service can be silently refused by Android, which is how incoming
+     * calls sometimes showed nothing.
+     */
+    private fun showCallNotification() {
+        val c = calls.firstOrNull { it.state == Call.STATE_RINGING }
+            ?: calls.firstOrNull { it.state == Call.STATE_ACTIVE }
+            ?: calls.firstOrNull() ?: return
+        val number = CallManager.number(c)
+        if (c in screened && CallManager.screening.value) return // the assistant has its own notification
+        val ringing = c.state == Call.STATE_RINGING
+        val n = if (ringing) Notifications.incomingNotification(this, label(number))
+            else Notifications.ongoingNotification(this, label(number), c.details?.connectTimeMillis?.takeIf { it > 0 } ?: 0L)
+        val id = if (ringing) Notifications.ID_INCOMING else Notifications.ID_ONGOING
+        val ok = runCatching {
+            androidx.core.app.ServiceCompat.startForeground(this, id, n,
+                if (android.os.Build.VERSION.SDK_INT >= 30) android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL else 0)
+        }.onFailure { android.util.Log.w("VoidDial", "call notification as foreground failed", it) }.isSuccess
+        val nm = getSystemService(android.app.NotificationManager::class.java)
+        if (!ok) runCatching { nm.notify(id, n) }
+        nm.cancel(if (ringing) Notifications.ID_ONGOING else Notifications.ID_INCOMING)
+        // Ringing while the phone is in use and heads-up was refused: bring the call screen up anyway.
+        if (ringing && !ok) runCatching { startActivity(Intent(this, InCallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
     override fun onCallAdded(call: Call) {
         started[call] = System.currentTimeMillis()
+        var lastNumber = CallManager.number(call)
         val cb = object : Call.Callback() {
             override fun onStateChanged(c: Call, state: Int) = onState(c, state)
-            override fun onDetailsChanged(c: Call, d: Call.Details) = CallManager.refresh(calls)
+            override fun onDetailsChanged(c: Call, d: Call.Details) {
+                CallManager.refresh(calls)
+                // The number / caller ID can arrive after the call does: update the name shown.
+                val n = CallManager.number(c)
+                if (n != lastNumber) { lastNumber = n; showCallNotification() }
+            }
         }
         callbacks[call] = cb
         call.registerCallback(cb)
         CallManager.refresh(calls)
         val number = CallManager.number(call)
+        showCallNotification()
         if (call.state == Call.STATE_RINGING) {
-            Notifications.incoming(this, label(number))
             if (shouldScreen(call, number)) {
                 VoiceAssistant.init(this)
                 screened += call
@@ -89,17 +121,17 @@ class VoidInCallService : InCallService() {
                 }, Prefs(this).screenDelaySec * 1000L)
             }
         } else {
-            Notifications.ongoing(this, label(number))
             startActivity(Intent(this, InCallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
 
     private fun onState(c: Call, state: Int) {
         CallManager.refresh(calls)
+        if (state != Call.STATE_DISCONNECTED && state != Call.STATE_ACTIVE) showCallNotification()
         val number = CallManager.number(c)
         if (state == Call.STATE_ACTIVE) {
             if (c in screened && CallManager.screening.value) Notifications.screening(this, label(number))
-            else Notifications.ongoing(this, label(number))
+            else showCallNotification()
             if (c in screened && CallManager.screening.value && c !in greeted) {
                 greeted += c
                 CallManager.setSpeaker(true)
@@ -133,7 +165,9 @@ class VoidInCallService : InCallService() {
             runCatching { androidx.core.app.ServiceCompat.stopForeground(this, androidx.core.app.ServiceCompat.STOP_FOREGROUND_REMOVE) }
         }
         CallManager.refresh(calls)
+        if (calls.isNotEmpty()) showCallNotification()
         if (calls.isEmpty()) {
+            runCatching { androidx.core.app.ServiceCompat.stopForeground(this, androidx.core.app.ServiceCompat.STOP_FOREGROUND_REMOVE) }
             VoiceAssistant.restoreVolume()
             RecorderService.stop(this)
             Notifications.clearCall(this)

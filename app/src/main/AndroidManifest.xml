@@ -113,5 +113,11 @@
 
         <receiver android:name=".fake.FakeCallReceiver" android:exported="false" />
         <receiver android:name=".call.CallActionReceiver" android:exported="false" />
+        <!-- Telecom hands the missed-call notification to the default dialer. -->
+        <receiver android:name=".call.MissedCallReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.telecom.action.SHOW_MISSED_CALLS_NOTIFICATION" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

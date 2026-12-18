@@ -21,7 +21,8 @@ class VoidApp : Application() {
 
         androidx.core.content.ContextCompat.registerReceiver(this, object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
-                if (Prefs(c).lockOnScreenOff && Session.mode.value != com.gpsn0w.voiddial.core.Mode.LOCKED) lockNow(c)
+                // Not during a call: the proximity sensor turns the screen off at your ear.
+                if (Prefs(c).lockOnScreenOff && Session.mode.value != com.gpsn0w.voiddial.core.Mode.LOCKED && !CallManager.busy) lockNow(c)
             }
         }, IntentFilter(Intent.ACTION_SCREEN_OFF), androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
     }
