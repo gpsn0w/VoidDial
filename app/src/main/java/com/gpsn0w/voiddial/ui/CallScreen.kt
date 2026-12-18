@@ -189,7 +189,7 @@ fun CallScreen(
                     }
                 }
                 Spacer(Modifier.height(28.dp))
-                RoundAction(VIcons.CallEnd, null, onDecline, bg = VD.Red, size = 72.dp)
+                RoundAction(VIcons.CallEnd, null, onDecline, bg = VD.Red, size = 72.dp, description = tr("End call", "Затвори"))
                 Spacer(Modifier.height(32.dp))
             }
         }

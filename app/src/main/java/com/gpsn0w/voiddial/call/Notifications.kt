@@ -96,7 +96,7 @@ object Notifications {
             .setColor(0xFFEF4444.toInt())
             .setAutoCancel(true)
             .setContentTitle(if (count == 1) tr("Missed call", "Пропуснато обаждане") else tr("$count missed calls", "$count пропуснати обаждания"))
-            .setContentText(if (count == 1) label ?: tr("Unknown", "Неизвестен") else tr("Tap to see who called", "Докосни, за да видиш кой е звънял"))
+            .setContentText(if (count == 1) label ?: tr("Unknown", "Неизвестен") else label?.let { tr("Last: $it", "Последно: $it") } ?: tr("Tap to see who called", "Докосни, за да видиш кой е звънял"))
             .setContentIntent(open)
             .setNumber(count)
         clear?.let { b.setDeleteIntent(it) }

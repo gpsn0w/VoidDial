@@ -5,6 +5,9 @@ import com.gpsn0w.voiddial.core.tr
 import android.app.Activity
 import android.view.WindowManager
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -73,6 +76,7 @@ fun Avatar(label: String, size: Dp = 44.dp, private: Boolean = false) {
 fun RoundAction(
     icon: ImageVector, label: String?, onClick: () -> Unit,
     active: Boolean = false, bg: Color? = null, size: Dp = 64.dp, enabled: Boolean = true,
+    description: String? = null,
 ) {
     val haptics = LocalHapticFeedback.current
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(size + 24.dp)) {
@@ -82,7 +86,7 @@ fun RoundAction(
                 .combinedClickableCompat(enabled) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick() },
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, label, tint = when {
+            Icon(icon, label ?: description, tint = when {
                 bg != null -> Color.White
                 active -> VD.Bg
                 enabled -> VD.Text
@@ -91,7 +95,12 @@ fun RoundAction(
         }
         if (label != null) {
             Spacer(Modifier.height(8.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium, color = VD.Muted, textAlign = TextAlign.Center)
+            // The label is part of the button: a tap on it does the same (like the stock call screen).
+            Text(label, style = MaterialTheme.typography.labelMedium, color = VD.Muted, textAlign = TextAlign.Center,
+                modifier = Modifier.clickable(enabled = enabled, indication = null,
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick()
+                }.clearAndSetSemantics { })
         }
     }
 }

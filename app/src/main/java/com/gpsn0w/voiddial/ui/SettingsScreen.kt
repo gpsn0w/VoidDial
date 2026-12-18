@@ -172,6 +172,8 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
                         "Пръст, ПИН и фалшив ПИН при отваряне. Изключено: отваря се направо."), lockOn) { on ->
                     if (on) { vault.disableNoLock(); lockOn = true } else dialog = "nolock"
                 }
+                // These only mean something while the lock is on.
+                if (lockOn) {
                 ChoiceRow(tr("Auto-lock", "Автоматично заключване"), listOf(0 to tr("Immediately", "Веднага"), 30 to tr("After 30 s", "След 30 сек"), 60 to tr("After 1 min", "След 1 мин"), 300 to tr("After 5 min", "След 5 мин")), autoLock) { autoLock = it; p.autoLockSec = it }
                 ToggleRow(tr("Lock when screen turns off", "Заключване при изгасен екран"), null, lockOff) { lockOff = it; p.lockOnScreenOff = it }
                 ToggleRow(tr("Unlock with fingerprint", "Отключване с пръстов отпечатък"),
@@ -179,6 +181,7 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
                         "Само пръст, без лице. Докосни сензора на заключения екран — отваря истинския сейф."), bio) { on ->
                     if (!on) { vault.disableBiometric(); bio = false; return@ToggleRow }
                     dialog = "bio"
+                }
                 }
                 SettingRow(tr("Change passcode", "Смяна на паролата"), null) { dialog = "change" }
             }

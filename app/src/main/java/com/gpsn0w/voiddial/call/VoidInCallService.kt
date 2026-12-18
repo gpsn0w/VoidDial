@@ -82,7 +82,10 @@ class VoidInCallService : InCallService() {
         if (!ok) runCatching { nm.notify(id, n) }
         nm.cancel(if (ringing) Notifications.ID_ONGOING else Notifications.ID_INCOMING)
         // Ringing while the phone is in use and heads-up was refused: bring the call screen up anyway.
-        if (ringing && !ok) runCatching { startActivity(Intent(this, InCallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        // Ringing while VoidDial itself is open: show the full call screen (heads-up would hide under it).
+        val inFront = runCatching { android.app.ActivityManager.RunningAppProcessInfo().also { android.app.ActivityManager.getMyMemoryState(it) }
+            .importance == android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND }.getOrDefault(false)
+        if (ringing && (!ok || inFront)) runCatching { startActivity(Intent(this, InCallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
     override fun onCallAdded(call: Call) {

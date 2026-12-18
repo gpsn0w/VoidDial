@@ -158,7 +158,7 @@ fun HomeScreen(vault: Vault, decoy: Boolean, pendingNumber: MutableState<String?
                     // Back to the lock screen.
                     if (emergency) IconButton(onClick = { VoidApp.lockNow(ctx) }) { Icon(Icons.Filled.Lock, tr("Lock", "Заключи"), tint = VD.Muted) }
                     if (!decoy) {
-                        IconButton(onClick = { VoidApp.lockNow(ctx) }) { Icon(Icons.Filled.Lock, tr("Lock now", "Заключи"), tint = VD.Muted) }
+                        if (!vault.hasNoLock()) IconButton(onClick = { VoidApp.lockNow(ctx) }) { Icon(Icons.Filled.Lock, tr("Lock now", "Заключи"), tint = VD.Muted) }
                         IconButton(onClick = { settings = true }) { Icon(Icons.Filled.Settings, tr("Settings", "Настройки"), tint = VD.Muted) }
                     }
                 },
@@ -183,6 +183,21 @@ fun HomeScreen(vault: Vault, decoy: Boolean, pendingNumber: MutableState<String?
         }
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
+            val liveCalls by com.gpsn0w.voiddial.call.CallManager.calls.collectAsState()
+            liveCalls.firstOrNull()?.let { c ->
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(18.dp))
+                        .background(VD.Green).clickable {
+                            ctx.startActivity(android.content.Intent(ctx, com.gpsn0w.voiddial.call.InCallActivity::class.java)
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+                        }.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(VIcons.Call, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text(if (c.state == android.telecom.Call.STATE_RINGING) tr("Incoming call — tap to answer", "Входящо обаждане — натисни, за да отговориш") else tr("Call in progress — tap to return", "Разговор в ход — натисни, за да се върнеш"), color = Color.White, style = MaterialTheme.typography.titleSmall)
+                }
+            }
             if (!isDefault) {
                 Banner(tr("Make VoidDial your phone app", "Направи VoidDial основно приложение за обаждания"), tr("Required to handle calls, block spam and record.", "Нужно е за обажданията, блокирането на спам и записа.")) {
                     roleLauncher.launch(Phone.roleIntent(ctx, RoleManager.ROLE_DIALER))
@@ -280,7 +295,7 @@ private fun KeypadTab(vault: Vault, decoy: Boolean, number: String, refresh: Int
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth().padding(bottom = 20.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.size(88.dp))
-            RoundAction(VIcons.Call, null, { Phone.call(ctx, number) }, bg = VD.Green, size = 68.dp, enabled = number.isNotEmpty())
+            RoundAction(VIcons.Call, null, { Phone.call(ctx, number); onNumber("") }, bg = VD.Green, size = 68.dp, enabled = number.isNotEmpty(), description = tr("Call", "Обаждане"))
             Box(Modifier.size(88.dp), contentAlignment = Alignment.Center) {
                 if (number.isNotEmpty()) {
                     Box(
@@ -301,6 +316,8 @@ private data class RecentRow(val number: String, val name: String?, val kind: Lo
 private fun RecentsTab(vault: Vault, decoy: Boolean, refresh: Int, onPick: (String) -> Unit) {
     val ctx = LocalContext.current
     var bump by remember { mutableIntStateOf(0) }
+    // Looking at the call log counts as seeing the missed calls (like the stock dialer).
+    LaunchedEffect(Unit) { com.gpsn0w.voiddial.call.CallActionReceiver.clearMissed(ctx) }
     val rows by produceState<List<RecentRow>?>(null, refresh, bump, decoy) {
         value = if (decoy) {
             if (Decoy.enabled(ctx)) withContext(Dispatchers.IO) {
