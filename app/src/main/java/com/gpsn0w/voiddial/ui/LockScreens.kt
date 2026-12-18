@@ -1,5 +1,6 @@
 package com.gpsn0w.voiddial.ui
 
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.clickable
@@ -117,9 +118,10 @@ fun PrimaryButton(text: String, enabled: Boolean = true, busy: Boolean = false, 
 
 /**
  * The lock screen is the logo. With fingerprint unlock on, the system prompt opens right away (like
- * Signal); "Use passcode" or cancelling shows the passcode field. The real passcode opens the vault,
- * the fake one or any wrong one opens the decoy.
+ * Signal) and takes the fingerprint or the phone's own PIN. Long-press the logo for VoidDial's own
+ * passcode: the real one opens the vault, the fake one or any wrong one opens the decoy.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun LockScreen(vault: Vault) {
     val scope = rememberCoroutineScope()
@@ -178,9 +180,14 @@ fun LockScreen(vault: Vault) {
         val weakMode = vault.biometricWeak()
         when (val init = B.decryptCipher(iv, weakMode)) {
             is com.gpsn0w.voiddial.core.Biometric.Init.Ok ->
-                B.prompt(act, tr("Unlock VoidDial", "Отключи VoidDial"), tr("Use passcode", "С парола"), init.cipher, weakMode) { c ->
-                    if (c == null || !vault.unlockBiometric(c)) showPass = true
+            {
+                val device = vault.biometricDevice() && B.deviceCredential(ctx, weakMode)
+                B.prompt(act, tr("Unlock VoidDial", "Отключи VoidDial"), tr("Use passcode", "С парола"), init.cipher, weakMode, device = device) { c ->
+                    // System prompt with the phone's PIN: cancelling just leaves the logo (tap it to try again).
+                    if (c == null) { if (!device) showPass = true }
+                    else if (!vault.unlockBiometric(c)) showPass = true
                 }
+            }
             else -> { invalidated(); showPass = true }
         }
     }
@@ -232,12 +239,13 @@ fun LockScreen(vault: Vault) {
                     .clip(RoundedCornerShape(if (showPass) 30.dp else 40.dp))
                     .background(Brush.linearGradient(listOf(Color(0xFF123F2C), Color(0xFF05120D))))
                     .border(1.dp, VD.Accent.copy(alpha = 0.22f), RoundedCornerShape(if (showPass) 30.dp else 40.dp))
-                    .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {
-                        when {
-                            bioOn && !showPass -> systemPrompt()
-                            else -> showPass = true
-                        }
-                    },
+                    // Tap: system prompt (fingerprint or the phone's PIN). Long-press: VoidDial's own
+                    // passcode, the only way in with the fake passcode / decoy.
+                    .combinedClickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
+                        onLongClick = { showPass = true },
+                        onClick = { if (bioOn && !showPass) systemPrompt() else showPass = true },
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 androidx.compose.foundation.Image(

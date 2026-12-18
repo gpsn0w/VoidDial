@@ -20,7 +20,8 @@ fun enableFingerprint(act: Activity, vault: Vault, onDone: (Boolean) -> Unit) {
         Toast.makeText(act, tr("Couldn't create the fingerprint key: ", "Не успях да създам ключ за отпечатъка: ") + (Biometric.lastError ?: "?"), Toast.LENGTH_LONG).show()
         onDone(false); return
     }
-    Biometric.prompt(act, tr("Confirm fingerprint", "Потвърди отпечатъка"), tr("Cancel", "Отказ"), cipher, weakMode) { c ->
+    Biometric.prompt(act, tr("Confirm fingerprint", "Потвърди отпечатъка"), tr("Cancel", "Отказ"), cipher, weakMode,
+        device = Biometric.deviceCredential(act, weakMode)) { c ->
         val ok = c != null && vault.enableBiometric(c, weakMode)
         if (!ok) {
             Biometric.deleteKey()

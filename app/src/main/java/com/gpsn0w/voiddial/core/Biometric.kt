@@ -69,7 +69,8 @@ object Biometric {
             .setKeySize(256)
             .setUserAuthenticationRequired(true)
             .setInvalidatedByBiometricEnrollment(true)
-        if (Build.VERSION.SDK_INT >= 30) b.setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
+        // Android 11+: the key also opens with the phone's own PIN/pattern/password from the system prompt.
+        if (Build.VERSION.SDK_INT >= 30) b.setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL)
         else @Suppress("DEPRECATION") b.setUserAuthenticationValidityDurationSeconds(-1)
         if (strongBox) b.setIsStrongBoxBacked(true)
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply { init(b.build()) }.generateKey()
@@ -148,7 +149,12 @@ object Biometric {
     catch (_: Exception) { Init.Missing }
 
     /** Shows the system fingerprint dialog bound to [cipher]; the cipher is usable only on success. */
-    fun prompt(activity: Activity, title: String, negative: String, cipher: Cipher, weakMode: Boolean = false, maxFails: Int = 3, onResult: (Cipher?) -> Unit) {
+    /** True when the system prompt can offer the phone's own PIN as well (Android 11+, strong key, screen lock set). */
+    fun deviceCredential(ctx: Context, weakMode: Boolean): Boolean = Build.VERSION.SDK_INT >= 30 && !weakMode &&
+        ctx.getSystemService(android.app.KeyguardManager::class.java)?.isDeviceSecure == true
+
+    fun prompt(activity: Activity, title: String, negative: String, cipher: Cipher, weakMode: Boolean = false, maxFails: Int = 3,
+               device: Boolean = false, onResult: (Cipher?) -> Unit) {
         lastError = null
         val cancel = CancellationSignal()
         var fails = 0
@@ -157,10 +163,13 @@ object Biometric {
         val exec = activity.mainExecutor
         val b = BiometricPrompt.Builder(activity)
             .setTitle(title)
-            .setNegativeButton(negative, exec) { _, _ -> finish(null) }
             .setConfirmationRequired(false)
+        // With the phone's PIN allowed the system draws its own "Use PIN" button (no negative button then).
+        if (!device) b.setNegativeButton(negative, exec) { _, _ -> finish(null) }
         if (Build.VERSION.SDK_INT >= 30) b.setAllowedAuthenticators(
-            if (weakMode) BiometricManager.Authenticators.BIOMETRIC_WEAK else BiometricManager.Authenticators.BIOMETRIC_STRONG)
+            if (weakMode) BiometricManager.Authenticators.BIOMETRIC_WEAK
+            else if (device) BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            else BiometricManager.Authenticators.BIOMETRIC_STRONG)
         val cb = object : BiometricPrompt.AuthenticationCallback() {
                     override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) = finish(if (weakMode) cipher else r.cryptoObject?.cipher)
                     override fun onAuthenticationError(code: Int, msg: CharSequence) {
@@ -170,7 +179,7 @@ object Biometric {
                         finish(null)
                     }
                     // Finger not recognised: after a few tries go straight to the passcode.
-                    override fun onAuthenticationFailed() { if (++fails >= maxFails) { cancel.cancel(); finish(null) } }
+                    override fun onAuthenticationFailed() { if (!device && ++fails >= maxFails) { cancel.cancel(); finish(null) } }
                 }
         runCatching {
             if (weakMode) b.build().authenticate(cancel, exec, cb)

@@ -105,18 +105,21 @@ class Vault(private val ctx: Context) {
     /** IV needed to start the fingerprint prompt, or null if fingerprint unlock is off. */
     fun biometricWeak(): Boolean = runCatching { readMeta().optBoolean("bio_weak") }.getOrDefault(false)
 
+    /** The key was made so the system prompt can also take the phone's PIN (v0.9.4+). */
+    fun biometricDevice(): Boolean = runCatching { readMeta().optBoolean("bio_dev") }.getOrDefault(false)
+
     fun biometricIv(): ByteArray? = runCatching { unb64(readMeta().getString("bio_iv")) }.getOrNull()
 
     /** Called after a successful fingerprint prompt with an ENCRYPT cipher, while unlocked. */
     fun enableBiometric(cipher: javax.crypto.Cipher, weakMode: Boolean = false): Boolean = runCatching {
         val priv = Session.privateKey ?: return false
         val ct = cipher.doFinal(priv.encoded)
-        writeMeta(readMeta().put("wbio", b64(ct)).put("bio_iv", b64(cipher.iv)).put("bio_weak", weakMode))
+        writeMeta(readMeta().put("wbio", b64(ct)).put("bio_iv", b64(cipher.iv)).put("bio_weak", weakMode).put("bio_dev", android.os.Build.VERSION.SDK_INT >= 30 && !weakMode))
         true
     }.getOrDefault(false)
 
     fun disableBiometric() {
-        runCatching { val m = readMeta(); m.remove("wbio"); m.remove("bio_iv"); m.remove("bio_weak"); writeMeta(m) }
+        runCatching { val m = readMeta(); m.remove("wbio"); m.remove("bio_iv"); m.remove("bio_weak"); m.remove("bio_dev"); writeMeta(m) }
         Biometric.deleteKey()
     }
 

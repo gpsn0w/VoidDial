@@ -106,6 +106,16 @@ fun HomeScreen(vault: Vault, decoy: Boolean, pendingNumber: MutableState<String?
     }
     val isDefault = remember(refresh) { Phone.isDefaultDialer(ctx) }
 
+    // Fingerprint keys made before 0.9.4 don't open with the phone's PIN: re-seal once (one system prompt).
+    LaunchedEffect(Unit) {
+        val act = ctx as? android.app.Activity
+        if (act != null && !decoy && vault.hasBiometric() && !vault.biometricDevice() && !vault.biometricWeak() &&
+            com.gpsn0w.voiddial.core.Biometric.deviceCredential(ctx, false)) {
+            kotlinx.coroutines.delay(600)
+            enableFingerprint(act, vault) {}
+        }
+    }
+
     // After a passcode unlock, offer fingerprint once if the phone has one and it's off.
     var setupBio by remember { mutableStateOf(false) }
     if (setupBio) FingerprintSetupDialog(vault) { setupBio = false }
