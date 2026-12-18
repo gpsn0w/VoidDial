@@ -75,6 +75,7 @@ class Vault(private val ctx: Context) {
         }
         val k = Crypto.pbkdf2(password, unb64(meta.getString("salt")), meta.optInt("iter", Crypto.PBKDF2_ITER))
         val dek = runCatching { Crypto.gcmDecrypt(k, unb64(meta.getString("wdek")), "dek".toByteArray()) }.getOrNull()
+        val fakeTag = Crypto.hmac(k, "panic".toByteArray())
         k.fill(0)
         if (dek != null) {
             val priv = Crypto.privateFrom(Crypto.gcmDecrypt(dek, unb64(meta.getString("wpriv")), "priv".toByteArray()))
@@ -84,9 +85,12 @@ class Vault(private val ctx: Context) {
             return Mode.REAL
         }
 
-        // Nothing is ever wiped any more: every wrong passcode (old panic passcode included)
-        // just opens the decoy with fake content and is logged for the owner.
-        run {
+        // Nothing is ever wiped: the fake passcode and every other wrong passcode open the decoy.
+        // The fake one isn't counted as an intrusion attempt, but it is noted for the owner.
+        val stored = meta.optString("whash")
+        if (stored.isNotEmpty() && MessageDigest.isEqual(unb64(stored), fakeTag)) {
+            appendLog(PrivateLogEntry(LogKind.INTRUSION, "", System.currentTimeMillis(), note = "fake"))
+        } else {
             val f = prefs.failed + 1
             prefs.failed = f
             appendLog(PrivateLogEntry(LogKind.INTRUSION, "", System.currentTimeMillis(), note = "attempt $f"))
@@ -148,7 +152,7 @@ class Vault(private val ctx: Context) {
         dek.fill(0); kek.fill(0); oldKek.fill(0); true
     }.getOrDefault(false)
 
-    /** Panic password: typing it at the lock screen silently destroys the vault and opens the decoy. */
+    /** Fake passcode: opens the decoy (any wrong passcode does too, but this one you can hand over). */
     fun setWipePassword(pw: CharArray?) {
         val meta = readMeta()
         if (pw == null || pw.isEmpty()) {

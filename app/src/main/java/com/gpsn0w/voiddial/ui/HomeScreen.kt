@@ -103,6 +103,8 @@ fun HomeScreen(vault: Vault, decoy: Boolean, pendingNumber: MutableState<String?
     val isDefault = remember(refresh) { Phone.isDefaultDialer(ctx) }
 
     // After a passcode unlock, offer fingerprint once if the phone has one and it's off.
+    var setupBio by remember { mutableStateOf(false) }
+    if (setupBio) FingerprintSetupDialog(vault) { setupBio = false }
     var offerBio by remember {
         mutableStateOf(!decoy && !vault.hasBiometric() && !Prefs(ctx).bioOffered && com.gpsn0w.voiddial.core.Biometric.available(ctx))
     }
@@ -114,7 +116,7 @@ fun HomeScreen(vault: Vault, decoy: Boolean, pendingNumber: MutableState<String?
             "Следващия път само докосни сензора. Паролата пак работи, а грешна парола пак отваря примамката.")) },
         confirmButton = { TextButton(onClick = {
             offerBio = false; Prefs(ctx).bioOffered = true
-            (ctx as? android.app.Activity)?.let { enableFingerprint(it, vault) {} }
+            setupBio = true
         }) { Text(tr("Turn on", "Включи")) } },
         dismissButton = { TextButton(onClick = { offerBio = false; Prefs(ctx).bioOffered = true }) { Text(tr("Not now", "Не сега")) } },
         containerColor = VD.Surface

@@ -1,5 +1,8 @@
 package com.gpsn0w.voiddial.ui
 
+import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.clickable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import com.gpsn0w.voiddial.core.tr
@@ -109,50 +112,73 @@ fun PrimaryButton(text: String, enabled: Boolean = true, busy: Boolean = false, 
     }
 }
 
+/**
+ * The lock screen is only the logo. Touch the fingerprint sensor (fingerprint only — never face)
+ * and the real vault opens; nothing on screen says a fingerprint is expected. Tap the logo to type
+ * a passcode: the real one opens the vault, the fake one or any wrong one opens the decoy.
+ */
 @Composable
 fun LockScreen(vault: Vault) {
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
+    val B = com.gpsn0w.voiddial.core.Biometric
     var pass by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var showPass by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     var note by remember { mutableStateOf<String?>(null) }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    fun passcodeFocus() { runCatching { focus.requestFocus() }; keyboard?.show() }
-    val bioOn = remember { vault.hasBiometric() && com.gpsn0w.voiddial.core.Biometric.available(ctx) }
-
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val shake = remember { androidx.compose.animation.core.Animatable(0f) }
+    val bioOn = remember { vault.hasBiometric() && B.available(ctx) }
+    val fpOnly = remember { B.fingerprintOnly(ctx) != null }
     val windowInfo = androidx.compose.ui.platform.LocalWindowInfo.current
-    var retried by remember { mutableStateOf(false) }
-    fun fingerprint() {
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val resumed by lifecycle.currentStateFlow.collectAsState()
+
+    fun nudge() = scope.launch {
+        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+        for (x in listOf(14f, -12f, 9f, -6f, 3f, 0f)) shake.animateTo(x, androidx.compose.animation.core.tween(45))
+    }
+    fun invalidated() {
+        vault.disableBiometric()
+        note = tr("Fingerprints on this phone changed. Unlock with your passcode and turn fingerprint unlock on again.",
+            "Отпечатъците на телефона са променени. Отключи с паролата и включи отново отключването с пръст.")
+    }
+
+    // Silent sensor listening while we're on screen (fingerprint-only phones).
+    if (bioOn && fpOnly) {
+        val active = resumed.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) && windowInfo.isWindowFocused
+        androidx.compose.runtime.DisposableEffect(active) {
+            var signal: android.os.CancellationSignal? = null
+            if (active) {
+                val weakMode = vault.biometricWeak()
+                when (val init = vault.biometricIv()?.let { B.decryptCipher(it, weakMode) }) {
+                    is com.gpsn0w.voiddial.core.Biometric.Init.Ok -> signal = B.listen(ctx, init.cipher, weakMode, object : com.gpsn0w.voiddial.core.Biometric.Listener {
+                        override fun ok(cipher: javax.crypto.Cipher?) { if (cipher == null || !vault.unlockBiometric(cipher)) nudge() }
+                        override fun miss() { nudge() }
+                        override fun error(code: Int, msg: String) { /* e.g. lockout: the passcode still works */ }
+                    })
+                    null -> {}
+                    else -> invalidated()
+                }
+            }
+            onDispose { signal?.cancel() }
+        }
+    }
+
+    // Phones without fingerprint-only support: system prompt when the logo is tapped.
+    fun systemPrompt() {
         val act = ctx as? android.app.Activity ?: return
         val iv = vault.biometricIv() ?: return
         val weakMode = vault.biometricWeak()
-        when (val init = com.gpsn0w.voiddial.core.Biometric.decryptCipher(iv, weakMode)) {
+        when (val init = B.decryptCipher(iv, weakMode)) {
             is com.gpsn0w.voiddial.core.Biometric.Init.Ok ->
-                com.gpsn0w.voiddial.core.Biometric.prompt(act, tr("Unlock VoidDial", "Отключи VoidDial"), tr("Use passcode", "С парола"), init.cipher, weakMode) { c ->
-                    if (c != null && vault.unlockBiometric(c)) return@prompt
-                    // Android refuses a prompt from a window that isn't in front yet ("Caller is not
-                    // foreground"); that comes back as an error, not a cancel — try once more.
-                    if (c == null && com.gpsn0w.voiddial.core.Biometric.lastError != null && !retried) {
-                        retried = true
-                        scope.launch { delay(600); fingerprint() }
-                    } else passcodeFocus()
+                B.prompt(act, tr("Unlock VoidDial", "Отключи VoidDial"), tr("Use passcode", "С парола"), init.cipher, weakMode) { c ->
+                    if (c == null || !vault.unlockBiometric(c)) showPass = true
                 }
-            else -> {
-                vault.disableBiometric()
-                passcodeFocus()
-                note = tr("Fingerprints on this phone changed. Enter your passcode and turn fingerprint unlock on again.",
-                    "Отпечатъците на телефона са променени. Въведи паролата и включи отново отключването с отпечатък.")
-            }
+            else -> { invalidated(); showPass = true }
         }
-    }
-    // Fingerprint first; the passcode keyboard only comes up if it is skipped or not recognised.
-    // Wait until our window really has focus: earlier, both the prompt and the keyboard are refused.
-    LaunchedEffect(Unit) {
-        androidx.compose.runtime.snapshotFlow { windowInfo.isWindowFocused }.first { it }
-        delay(250)
-        com.gpsn0w.voiddial.core.Biometric.lastError = null
-        if (bioOn) fingerprint() else passcodeFocus()
     }
 
     fun submit() {
@@ -167,29 +193,59 @@ fun LockScreen(vault: Vault) {
         }
     }
 
-    Column(
-        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(horizontal = 28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Spacer(Modifier.weight(1f))
-        BrandHeader(tr("Enter your passcode", "Въведи паролата си"))
-        Spacer(Modifier.height(36.dp))
-        PasscodeField(pass, { pass = it }, tr("Passcode", "Парола"), Modifier.focusRequester(focus), onDone = ::submit)
-        Spacer(Modifier.height(16.dp))
-        PrimaryButton(tr("Unlock", "Отключи"), enabled = pass.isNotEmpty(), busy = busy, onClick = ::submit)
-        if (bioOn) {
-            Spacer(Modifier.height(20.dp))
-            androidx.compose.material3.IconButton(onClick = ::fingerprint, modifier = Modifier.size(64.dp)) {
-                androidx.compose.material3.Icon(VIcons.Fingerprint, tr("Unlock with fingerprint", "Отключи с отпечатък"), tint = VD.Accent, modifier = Modifier.size(44.dp))
-            }
+    LaunchedEffect(showPass) {
+        if (showPass) {
+            androidx.compose.runtime.snapshotFlow { windowInfo.isWindowFocused }.first { it }
+            delay(150); runCatching { focus.requestFocus() }; keyboard?.show()
         }
-        note?.let { Spacer(Modifier.height(12.dp)); Text(it, color = VD.Amber, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
-        Spacer(Modifier.weight(1.3f))
-        TextButton(onClick = {
-            runCatching { ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:112")).setPackage(ctx.packageName)) }
-            vault.unlockEmergency()
-        }) { Text(tr("Emergency call", "Спешно обаждане"), color = VD.Red) }
-        Spacer(Modifier.height(12.dp))
+    }
+    androidx.activity.compose.BackHandler(enabled = showPass) { showPass = false; pass = ""; keyboard?.hide() }
+
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.radialGradient(listOf(Color(0xFF0E2A1E), VD.Bg), radius = 1100f)
+        ).statusBarsPadding().navigationBarsPadding().imePadding()
+    ) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.weight(1f))
+            // The logo is the only thing on screen; tapping it reveals the passcode field.
+            Box(
+                Modifier
+                    .offset { androidx.compose.ui.unit.IntOffset(shake.value.dp.roundToPx(), 0) }
+                    .size(if (showPass) 96.dp else 132.dp)
+                    .clip(RoundedCornerShape(if (showPass) 30.dp else 40.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF123F2C), Color(0xFF05120D))))
+                    .border(1.dp, VD.Accent.copy(alpha = 0.22f), RoundedCornerShape(if (showPass) 30.dp else 40.dp))
+                    .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { if (bioOn && !fpOnly && !showPass) systemPrompt() else showPass = true },
+                contentAlignment = Alignment.Center
+            ) {
+                androidx.compose.foundation.Image(
+                    androidx.compose.ui.res.painterResource(com.gpsn0w.voiddial.R.drawable.ic_launcher_foreground), null,
+                    Modifier.size(if (showPass) 146.dp else 200.dp)
+                )
+            }
+            Spacer(Modifier.height(18.dp))
+            Text("VoidDial", style = MaterialTheme.typography.headlineSmall, color = VD.Text.copy(alpha = 0.9f))
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showPass,
+                enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandVertically(),
+                exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically()
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Spacer(Modifier.height(32.dp))
+                    PasscodeField(pass, { pass = it }, tr("Passcode", "Парола"), Modifier.focusRequester(focus), onDone = ::submit)
+                    Spacer(Modifier.height(16.dp))
+                    PrimaryButton(tr("Unlock", "Отключи"), enabled = pass.isNotEmpty(), busy = busy, onClick = ::submit)
+                    note?.let { Spacer(Modifier.height(12.dp)); Text(it, color = VD.Amber, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center) }
+                    Spacer(Modifier.height(8.dp))
+                    TextButton(onClick = {
+                        runCatching { ctx.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:112")).setPackage(ctx.packageName)) }
+                        vault.unlockEmergency()
+                    }) { Text(tr("Emergency call", "Спешно обаждане"), color = VD.Red.copy(alpha = 0.85f)) }
+                }
+            }
+            Spacer(Modifier.weight(if (showPass) 0.6f else 1.2f))
+        }
     }
 }
 
@@ -215,7 +271,6 @@ fun SetupScreen(vault: Vault, onDone: () -> Unit) {
         BrandHeader(tr("Private calls, encrypted on your device.\nNo internet permission. No accounts. No cloud.", "Лични обаждания, криптирани на устройството ти.\nБез достъп до интернет. Без акаунти. Без облак."))
         Spacer(Modifier.height(28.dp))
         Feature(Icons.Filled.Lock, tr("Passcode on every open", "Парола при всяко отваряне"), tr("Recordings, private contacts and history stay encrypted until you unlock.", "Записите, личните контакти и историята остават криптирани, докато не отключиш."))
-        Feature(VIcons.Shield, tr("Silent decoy", "Тиха примамка"), tr("A wrong passcode opens an empty, fully working dialer. There is no error message to give it away.", "Грешна парола отваря празен, напълно работещ dialer. Няма съобщение за грешка, което да те издаде."))
         Feature(VIcons.Block, tr("Fake decoy", "Фалшива примамка"), tr("A wrong passcode opens a believable phone with fake contacts and calls. Nothing is ever deleted.", "Грешна парола отваря правдоподобен телефон с фалшиви контакти и обаждания. Нищо не се изтрива."))
         Spacer(Modifier.height(24.dp))
         PasscodeField(p1, { p1 = it }, tr("Create passcode", "Създай парола"))

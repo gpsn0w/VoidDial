@@ -167,11 +167,10 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
                 ChoiceRow(tr("Auto-lock", "Автоматично заключване"), listOf(0 to tr("Immediately", "Веднага"), 30 to tr("After 30 s", "След 30 сек"), 60 to tr("After 1 min", "След 1 мин"), 300 to tr("After 5 min", "След 5 мин")), autoLock) { autoLock = it; p.autoLockSec = it }
                 ToggleRow(tr("Lock when screen turns off", "Заключване при изгасен екран"), null, lockOff) { lockOff = it; p.lockOnScreenOff = it }
                 ToggleRow(tr("Unlock with fingerprint", "Отключване с пръстов отпечатък"),
-                    tr("Opens the real vault. If someone forces you, tap “Use passcode” and type any wrong passcode — the decoy opens.",
-                        "Отваря истинския сейф. Ако някой те принуди, натисни „С парола“ и въведи грешна парола — отваря се примамката."), bio) { on ->
+                    tr("Fingerprint only, no face. Touch the sensor on the lock screen — opens the real vault.",
+                        "Само пръст, без лице. Докосни сензора на заключения екран — отваря истинския сейф."), bio) { on ->
                     if (!on) { vault.disableBiometric(); bio = false; return@ToggleRow }
-                    val act = ctx as? android.app.Activity ?: return@ToggleRow
-                    enableFingerprint(act, vault) { bio = it }
+                    dialog = "bio"
                 }
                 SettingRow(tr("Change passcode", "Смяна на паролата"), null) { dialog = "change" }
             }
@@ -182,6 +181,9 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 ToggleRow(tr("Fake contacts & history", "Фалшиви контакти и история"),
                     tr("The decoy looks like a normally used phone instead of an empty one", "Примамката изглежда като нормално ползван телефон, а не празен"), decoyFake) { decoyFake = it; p.decoyFake = it }
+                SettingRow(tr("Fake passcode", "Фалшива парола"),
+                    if (hasPanic) tr("On — opens the decoy. Give this one if you're forced to unlock.", "Включена — отваря примамката. Дай нея, ако те карат да отключиш.")
+                    else tr("Off — any wrong passcode still opens the decoy", "Изключена — всяка грешна парола пак отваря примамката")) { dialog = "panic" }
                 if (decoyFake) {
                     key(listsBump) {
                         SettingRow(tr("Fake contacts", "Фалшиви контакти"),
@@ -212,6 +214,8 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
 
     when (dialog) {
         "change" -> ChangePasscodeDialog(vault) { hasPanic = vault.hasWipePassword(); dialog = null }
+        "panic" -> PanicDialog(vault, hasPanic) { hasPanic = vault.hasWipePassword(); dialog = null }
+        "bio" -> FingerprintSetupDialog(vault) { bio = it; dialog = null }
         "decoy" -> ListDialog(
             tr("Fake contacts", "Фалшиви контакти"), tr("One per line: Name | number. Leave empty for generated ones.", "По един на ред: Име | номер. Остави празно за генерирани."),
             com.gpsn0w.voiddial.core.Decoy.contacts(ctx).joinToString("\n") { it.name + " | " + it.number }, "",
@@ -299,16 +303,16 @@ private fun PanicDialog(vault: Vault, enabled: Boolean, onClose: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = { if (!busy) onClose() }, containerColor = VD.Surface,
-        title = { Text(tr("Panic passcode", "Паник парола")) },
+        title = { Text(tr("Fake passcode", "Фалшива парола")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(tr("If someone forces you to unlock, type this instead. VoidDial silently destroys the vault and opens the empty decoy.", "Ако някой те принуди да отключиш, въведи тази парола. VoidDial тихо унищожава сейфа и отваря празната примамка."),
+                Text(tr("If someone forces you to unlock, give them this one. It opens the decoy with fake contacts and calls; your real vault stays hidden and nothing is deleted.", "Ако някой те принуди да отключиш, дай му тази парола. Тя отваря примамката с фалшиви контакти и обаждания; истинският сейф остава скрит и нищо не се трие."),
                     style = MaterialTheme.typography.bodyMedium, color = VD.Muted)
-                PasscodeField(p1, { p1 = it }, tr("Panic passcode", "Паник парола"))
+                PasscodeField(p1, { p1 = it }, tr("Fake passcode", "Фалшива парола"))
                 PasscodeField(p2, { p2 = it }, tr("Confirm", "Потвърди"))
                 if (enabled) {
                     HorizontalDivider(color = VD.Outline)
-                    TextButton(onClick = { vault.setWipePassword(null); onClose() }) { Text(tr("Turn off panic passcode", "Изключи паник паролата"), color = VD.Red) }
+                    TextButton(onClick = { vault.setWipePassword(null); onClose() }) { Text(tr("Turn off fake passcode", "Изключи фалшивата парола"), color = VD.Red) }
                 }
             }
         },
@@ -321,7 +325,7 @@ private fun PanicDialog(vault: Vault, enabled: Boolean, onClose: () -> Unit) {
                         Toast.makeText(ctx, tr("Must be different from your real passcode", "Трябва да е различна от истинската парола"), Toast.LENGTH_SHORT).show()
                     } else {
                         withContext(Dispatchers.Default) { vault.setWipePassword(p1.toCharArray()) }
-                        Toast.makeText(ctx, tr("Panic passcode set", "Паник паролата е зададена"), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(ctx, tr("Fake passcode set", "Фалшивата парола е зададена"), Toast.LENGTH_SHORT).show()
                         onClose()
                     }
                     busy = false

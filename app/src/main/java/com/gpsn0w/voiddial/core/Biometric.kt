@@ -97,6 +97,39 @@ object Biometric {
     }
 
     /** Cipher for enabling (encrypt). Recreates the key so an old enrolment can't be reused. */
+    // ---------------------------------------------------------------- fingerprint only
+    /** FingerprintManager authenticates with the fingerprint sensor only (BiometricPrompt would also
+     *  offer face unlock) and needs no system dialog, so the lock screen can stay just the logo. */
+    @Suppress("DEPRECATION")
+    fun fingerprintOnly(ctx: Context): android.hardware.fingerprint.FingerprintManager? = runCatching {
+        if (!ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_FINGERPRINT)) return null
+        ctx.getSystemService(android.hardware.fingerprint.FingerprintManager::class.java)
+            ?.takeIf { it.isHardwareDetected && it.hasEnrolledFingerprints() }
+    }.getOrNull()
+
+    interface Listener { fun ok(cipher: Cipher?); fun miss(); fun error(code: Int, msg: String) }
+
+    /** Starts listening on the sensor. Returns a signal to stop it, or null if fingerprint-only isn't possible. */
+    @Suppress("DEPRECATION")
+    fun listen(ctx: Context, cipher: Cipher, weakMode: Boolean, l: Listener): CancellationSignal? {
+        val fm = fingerprintOnly(ctx) ?: return null
+        val cancel = CancellationSignal()
+        return runCatching {
+            fm.authenticate(if (weakMode) null else android.hardware.fingerprint.FingerprintManager.CryptoObject(cipher), cancel, 0,
+                object : android.hardware.fingerprint.FingerprintManager.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(r: android.hardware.fingerprint.FingerprintManager.AuthenticationResult) =
+                        l.ok(if (weakMode) cipher else r.cryptoObject?.cipher)
+                    override fun onAuthenticationFailed() = l.miss()
+                    override fun onAuthenticationError(code: Int, msg: CharSequence) {
+                        if (code != android.hardware.fingerprint.FingerprintManager.FINGERPRINT_ERROR_CANCELED) {
+                            android.util.Log.w("VoidDial", "fingerprint error $code $msg"); l.error(code, msg.toString())
+                        }
+                    }
+                }, null)
+            cancel
+        }.onFailure { fail("listen", it) }.getOrNull()
+    }
+
     /** Last failure, shown to the user (null after success / cancel). */
     @Volatile var lastError: String? = null
     private fun fail(where: String, e: Throwable) { lastError = "$where: ${e.javaClass.simpleName} ${e.message ?: ""}".trim(); android.util.Log.w("VoidDial", lastError, e) }
