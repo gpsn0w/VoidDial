@@ -13,10 +13,14 @@ object Session {
     @Volatile var privateKey: PrivateKey? = null
         private set
 
-    fun enterReal(k: PrivateKey) { privateKey = k; _mode.value = Mode.REAL }
-    fun enterDecoy() { privateKey = null; _mode.value = Mode.DECOY }
+    fun enterReal(k: PrivateKey) { privateKey = k; emergency.value = false; _mode.value = Mode.REAL }
+    fun enterDecoy() { privateKey = null; emergency.value = false; _mode.value = Mode.DECOY }
+    /** "Emergency call" from the lock screen: only the keypad, no contacts and no history. */
+    val emergency = MutableStateFlow(false)
+    fun enterEmergency() { privateKey = null; emergency.value = true; _mode.value = Mode.DECOY }
     fun lock() {
         privateKey = null
+        emergency.value = false
         _mode.value = Mode.LOCKED
         System.gc()
     }

@@ -119,9 +119,9 @@ fun PrimaryButton(text: String, enabled: Boolean = true, busy: Boolean = false, 
 }
 
 /**
- * The lock screen: logo + VoidDial's own PIN field, while the fingerprint sensor listens (fingerprint
- * only, never face, no system dialog). The real PIN opens the vault, the fake one or any wrong one
- * opens the decoy. Nothing listens or pops up while a call rings or is going on.
+ * The lock screen: the system unlock prompt opens right away (fingerprint, or face if the phone
+ * allows it for apps) with a "PIN" button that leads to VoidDial's own PIN field: the real PIN opens
+ * the vault, the fake one or any wrong one opens the decoy. Nothing pops up during a call.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -164,7 +164,7 @@ fun LockScreen(vault: Vault) {
     var bioRound by remember { mutableIntStateOf(0) }
     var focusedOnce by remember { mutableStateOf(false) }
     if (windowInfo.isWindowFocused) focusedOnce = true
-    if (bioOn && fpOnly) {
+    if (false) { // silent FingerprintManager listening: replaced by the system prompt with a "PIN" button
         // Focus is only needed for the first start: the system sheet takes focus while it is up.
         val active = !inCall && !bioPaused && focusedOnce && resumed.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
         androidx.compose.runtime.DisposableEffect(active, bioRound) {
@@ -197,10 +197,10 @@ fun LockScreen(vault: Vault) {
             is com.gpsn0w.voiddial.core.Biometric.Init.Ok ->
             {
                 val device = false // VoidDial's own PIN (real / fake) is the fallback, not the phone's
-                B.prompt(act, tr("Unlock VoidDial", "Отключи VoidDial"), tr("Use passcode", "С парола"), init.cipher, weakMode, device = device) { c ->
-                    // System prompt with the phone's PIN: cancelling just leaves the logo (tap it to try again).
-                    if (c == null) { if (!device) showPass = true }
-                    else if (!vault.unlockBiometric(c)) showPass = true
+                B.prompt(act, tr("Unlock VoidDial", "Отключи VoidDial"), tr("Use PIN", "С ПИН"), init.cipher, weakMode, maxFails = 5, device = device) { c ->
+                    // "PIN" button or closed: VoidDial's own PIN field (real / fake), keyboard up.
+                    if (c == null) { showPass = true; bioPaused = true }
+                    else if (!vault.unlockBiometric(c)) { showPass = true; bioPaused = true }
                 }
             }
             else -> { invalidated(); showPass = true }
@@ -222,7 +222,7 @@ fun LockScreen(vault: Vault) {
     LaunchedEffect(showPass, bioPaused) {
         // With fingerprint on, keep the keyboard down so the sensor stays free; tap the field to type.
         // With fingerprint on, the keyboard stays down so the sensor (under the screen) is free.
-        if (showPass && !(bioOn && fpOnly && !bioPaused) && !inCall) {
+        if (showPass && !(bioOn && !bioPaused) && !inCall) {
             androidx.compose.runtime.snapshotFlow { windowInfo.isWindowFocused }.first { it }
             delay(150); runCatching { focus.requestFocus() }; keyboard?.show()
         }
@@ -230,7 +230,7 @@ fun LockScreen(vault: Vault) {
     // Phones without a fingerprint-only sensor: the system prompt (fingerprint only, never during a call).
     var prompted by remember { mutableStateOf(false) }
     LaunchedEffect(bioOn, inCall) {
-        if (bioOn && !fpOnly && !prompted && !inCall) {
+        if (bioOn && !prompted && !inCall) {
             androidx.compose.runtime.snapshotFlow { resumed.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) && windowInfo.isWindowFocused }.first { it }
             delay(200)
             prompted = true
@@ -259,7 +259,7 @@ fun LockScreen(vault: Vault) {
                     .combinedClickable(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
                         onLongClick = {},
-                        onClick = { if (bioOn && !inCall) { if (fpOnly) fingerprintAgain() else systemPrompt() } },
+                        onClick = { if (bioOn && !inCall) systemPrompt() },
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -276,7 +276,7 @@ fun LockScreen(vault: Vault) {
                 exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically()
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (bioOn && fpOnly) {
+                    if (bioOn) {
                         Spacer(Modifier.height(10.dp))
                         Text(tr("Touch the sensor or enter your PIN", "Докосни сензора или въведи ПИН"),
                             style = MaterialTheme.typography.bodyMedium, color = VD.Muted, textAlign = TextAlign.Center)
@@ -285,9 +285,9 @@ fun LockScreen(vault: Vault) {
                     PasscodeField(pass, { pass = it }, tr("PIN", "ПИН"), Modifier.focusRequester(focus), onDone = ::submit)
                     Spacer(Modifier.height(16.dp))
                     PrimaryButton(tr("Unlock", "Отключи"), enabled = pass.isNotEmpty(), busy = busy, onClick = ::submit)
-                    if (bioOn && fpOnly && bioPaused && !inCall) {
+                    if (bioOn && bioPaused && !inCall) {
                         Spacer(Modifier.height(8.dp))
-                        TextButton(onClick = { keyboard?.hide(); fingerprintAgain() }) {
+                        TextButton(onClick = { keyboard?.hide(); systemPrompt() }) {
                             Icon(VIcons.Fingerprint, null, tint = VD.Accent, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
                             Text(tr("Use fingerprint", "С отпечатък"), color = VD.Accent)
                         }

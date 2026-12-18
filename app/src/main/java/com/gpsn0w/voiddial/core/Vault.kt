@@ -134,7 +134,7 @@ class Vault(private val ctx: Context) {
     }.getOrDefault(false)
 
     /** Emergency access from the lock screen: opens the decoy dialer, never the vault, never counted as a failure. */
-    fun unlockEmergency() = Session.enterDecoy()
+    fun unlockEmergency() = Session.enterEmergency()
 
     fun verifyPassword(password: CharArray): Boolean = runCatching {
         val meta = readMeta()

@@ -2,6 +2,7 @@
 
 package com.gpsn0w.voiddial.ui
 
+import androidx.compose.runtime.collectAsState
 import androidx.compose.material3.FloatingActionButton
 import com.gpsn0w.voiddial.core.tr
 import com.gpsn0w.voiddial.core.Decoy
@@ -93,7 +94,7 @@ fun HomeScreen(vault: Vault, decoy: Boolean, pendingNumber: MutableState<String?
 
     LaunchedEffect(pendingNumber.value) {
         pendingNumber.value?.let {
-            if (it == RECENTS) tab = Tab.RECENTS else { number = it; tab = Tab.KEYPAD }
+            if (it == RECENTS) { if (!com.gpsn0w.voiddial.core.Session.emergency.value) tab = Tab.RECENTS } else { number = it; tab = Tab.KEYPAD }
             pendingNumber.value = null
         }
     }
@@ -141,13 +142,21 @@ fun HomeScreen(vault: Vault, decoy: Boolean, pendingNumber: MutableState<String?
         return
     }
 
-    val tabs = if (decoy) listOf(Tab.KEYPAD, Tab.RECENTS, Tab.CONTACTS) else Tab.entries
+    val emergency by com.gpsn0w.voiddial.core.Session.emergency.collectAsState()
+    LaunchedEffect(emergency) { if (emergency) tab = Tab.KEYPAD }
+    val tabs = when {
+        emergency -> listOf(Tab.KEYPAD)
+        decoy -> listOf(Tab.KEYPAD, Tab.RECENTS, Tab.CONTACTS)
+        else -> Tab.entries
+    }
     Scaffold(
         containerColor = VD.Bg,
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text(if (tab == Tab.KEYPAD) tr("Phone", "Телефон") else tab.label, style = MaterialTheme.typography.titleLarge) },
+                title = { Text(if (emergency) tr("Emergency call", "Спешно обаждане") else if (tab == Tab.KEYPAD) tr("Phone", "Телефон") else tab.label, style = MaterialTheme.typography.titleLarge) },
                 actions = {
+                    // Back to the lock screen.
+                    if (emergency) IconButton(onClick = { VoidApp.lockNow(ctx) }) { Icon(Icons.Filled.Lock, tr("Lock", "Заключи"), tint = VD.Muted) }
                     if (!decoy) {
                         IconButton(onClick = { VoidApp.lockNow(ctx) }) { Icon(Icons.Filled.Lock, tr("Lock now", "Заключи"), tint = VD.Muted) }
                         IconButton(onClick = { settings = true }) { Icon(Icons.Filled.Settings, tr("Settings", "Настройки"), tint = VD.Muted) }
@@ -157,7 +166,7 @@ fun HomeScreen(vault: Vault, decoy: Boolean, pendingNumber: MutableState<String?
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = VD.Surface, tonalElevation = 0.dp) {
+            if (!emergency) NavigationBar(containerColor = VD.Surface, tonalElevation = 0.dp) {
                 tabs.forEach { t ->
                     NavigationBarItem(
                         selected = tab == t, onClick = { tab = t },
@@ -180,7 +189,7 @@ fun HomeScreen(vault: Vault, decoy: Boolean, pendingNumber: MutableState<String?
                 }
             }
             when (tab) {
-                Tab.KEYPAD -> KeypadTab(vault, decoy, number, refresh, nav) { number = it }
+                Tab.KEYPAD -> KeypadTab(vault, decoy, number, refresh, nav, emergency) { number = it }
                 Tab.RECENTS -> RecentsTab(vault, decoy, refresh) { pendingNumber.value = it }
                 Tab.CONTACTS -> ContactsTab(vault, decoy, refresh, onPick = { pendingNumber.value = it }, nav = nav) { refresh++ }
                 Tab.VAULT -> VaultTab(vault)
@@ -209,12 +218,13 @@ fun Banner(title: String, body: String, onClick: () -> Unit) {
 
 // ------------------------------------------------------------------------------------ keypad
 @Composable
-private fun KeypadTab(vault: Vault, decoy: Boolean, number: String, refresh: Int, nav: (ContactNav) -> Unit, onNumber: (String) -> Unit) {
+private fun KeypadTab(vault: Vault, decoy: Boolean, number: String, refresh: Int, nav: (ContactNav) -> Unit, emergency: Boolean = false, onNumber: (String) -> Unit) {
     val ctx = LocalContext.current
     // Everyone the keypad can find: phone contacts + private ones (real vault) or the fake ones (decoy).
-    val people by produceState(emptyList<Pair<PhoneContact, Boolean>>(), decoy, refresh) {
+    val people by produceState(emptyList<Pair<PhoneContact, Boolean>>(), decoy, refresh, emergency) {
         value = withContext(Dispatchers.IO) {
-            if (decoy) {
+            if (emergency) emptyList()
+            else if (decoy) {
                 if (Decoy.enabled(ctx)) Decoy.contacts(ctx).mapIndexed { i, c -> PhoneContact(-1000L - i, c.name, listOf(PhoneNumber(c.number)), false) to false } else emptyList()
             } else ContactsStore.all(ctx).map { it to false } +
                 vault.contacts().mapIndexed { i, c -> PhoneContact(-1L - i, c.name, listOf(PhoneNumber(c.number)), false) to true }
