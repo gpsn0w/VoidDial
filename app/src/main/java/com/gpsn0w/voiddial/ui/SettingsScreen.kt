@@ -76,6 +76,7 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
     var decoyFake by remember { mutableStateOf(p.decoyFake) }
     var language by remember { mutableIntStateOf(p.language) }
     var bio by remember { mutableStateOf(vault.hasBiometric()) }
+    var lockOn by remember { mutableStateOf(!vault.hasNoLock()) }
     var wordFilter by remember { mutableStateOf(p.wordFilter) }
     var listsBump by remember { mutableIntStateOf(0) }
     var screenMode by remember { mutableIntStateOf(p.screenMode) }
@@ -166,6 +167,11 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
             Card {
                 CardTitle(Icons.Filled.Lock, tr("Lock", "Заключване"))
                 Spacer(Modifier.height(8.dp))
+                ToggleRow(tr("Lock protection", "Защита със заключване"),
+                    tr("Fingerprint, PIN and fake PIN when VoidDial opens. Off: it opens straight away.",
+                        "Пръст, ПИН и фалшив ПИН при отваряне. Изключено: отваря се направо."), lockOn) { on ->
+                    if (on) { vault.disableNoLock(); lockOn = true } else dialog = "nolock"
+                }
                 ChoiceRow(tr("Auto-lock", "Автоматично заключване"), listOf(0 to tr("Immediately", "Веднага"), 30 to tr("After 30 s", "След 30 сек"), 60 to tr("After 1 min", "След 1 мин"), 300 to tr("After 5 min", "След 5 мин")), autoLock) { autoLock = it; p.autoLockSec = it }
                 ToggleRow(tr("Lock when screen turns off", "Заключване при изгасен екран"), null, lockOff) { lockOff = it; p.lockOnScreenOff = it }
                 ToggleRow(tr("Unlock with fingerprint", "Отключване с пръстов отпечатък"),
@@ -237,6 +243,14 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
         "change" -> ChangePasscodeDialog(vault) { hasPanic = vault.hasWipePassword(); dialog = null }
         "panic" -> PanicDialog(vault, hasPanic) { hasPanic = vault.hasWipePassword(); dialog = null }
         "bio" -> FingerprintSetupDialog(vault) { bio = it; dialog = null }
+        "nolock" -> AlertDialog(
+            onDismissRequest = { dialog = null }, containerColor = VD.Surface,
+            title = { Text(tr("Turn off lock protection?", "Да се изключи ли защитата?")) },
+            text = { Text(tr("VoidDial will open without fingerprint or PIN, so anyone holding the phone sees your private contacts, recordings and history. The fake PIN and decoy won't be used.",
+                "VoidDial ще се отваря без пръст и ПИН — всеки с телефона в ръка ще вижда личните контакти, записите и историята. Фалшивият ПИН и примамката няма да се ползват.")) },
+            confirmButton = { TextButton(onClick = { lockOn = !vault.enableNoLock(); dialog = null }) { Text(tr("Turn off", "Изключи"), color = VD.Red) } },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text(tr("Cancel", "Отказ")) } }
+        )
         "decoy" -> ListDialog(
             tr("Fake contacts", "Фалшиви контакти"), tr("One per line: Name | number. Leave empty for generated ones.", "По един на ред: Име | номер. Остави празно за генерирани."),
             com.gpsn0w.voiddial.core.Decoy.contacts(ctx).joinToString("\n") { it.name + " | " + it.number }, "",

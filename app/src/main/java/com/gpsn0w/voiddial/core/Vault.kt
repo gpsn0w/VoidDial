@@ -99,6 +99,26 @@ class Vault(private val ctx: Context) {
         return Mode.DECOY
     }
 
+    // ------------------------------------------------------------------ lock off (user's choice)
+    /** Lock protection is off: the vault key is kept under the phone's hardware key (no PIN, no finger). */
+    fun hasNoLock(): Boolean = runCatching { readMeta().has("wopen") }.getOrDefault(false)
+
+    fun enableNoLock(): Boolean = runCatching {
+        val priv = Session.privateKey ?: return false
+        writeMeta(readMeta().put("wopen", b64(Crypto.deviceWrap(priv.encoded))))
+        true
+    }.getOrDefault(false)
+
+    fun disableNoLock() { runCatching { val m = readMeta(); m.remove("wopen"); writeMeta(m) } }
+
+    fun unlockNoLock(): Boolean = runCatching {
+        val bytes = Crypto.deviceUnwrap(unb64(readMeta().getString("wopen")))
+        val priv = Crypto.privateFrom(bytes)
+        bytes.fill(0)
+        Session.enterReal(priv)
+        true
+    }.getOrDefault(false)
+
     // ------------------------------------------------------------------ fingerprint
     fun hasBiometric(): Boolean = runCatching { readMeta().has("wbio") }.getOrDefault(false)
 

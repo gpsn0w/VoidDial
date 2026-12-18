@@ -1,5 +1,7 @@
 package com.gpsn0w.voiddial.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.background
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
@@ -33,6 +35,11 @@ class MainActivity : ComponentActivity() {
                 var exists by remember { mutableStateOf(vault.exists()) }
                 when {
                     !exists -> SetupScreen(vault) { exists = true }
+                    // Lock protection switched off in Settings: open straight away.
+                    mode == Mode.LOCKED && vault.hasNoLock() -> {
+                        androidx.compose.runtime.LaunchedEffect(Unit) { if (!vault.unlockNoLock()) vault.disableNoLock() }
+                        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(com.gpsn0w.voiddial.ui.VD.Bg))
+                    }
                     mode == Mode.LOCKED -> LockScreen(vault)
                     else -> HomeScreen(vault, decoy = mode == Mode.DECOY, pendingNumber)
                 }
