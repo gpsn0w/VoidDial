@@ -25,6 +25,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -113,9 +116,9 @@ fun PrimaryButton(text: String, enabled: Boolean = true, busy: Boolean = false, 
 }
 
 /**
- * The lock screen is only the logo. Touch the fingerprint sensor (fingerprint only — never face)
- * and the real vault opens; nothing on screen says a fingerprint is expected. Tap the logo to type
- * a passcode: the real one opens the vault, the fake one or any wrong one opens the decoy.
+ * The lock screen is the logo. With fingerprint unlock on, the system prompt opens right away (like
+ * Signal); "Use passcode" or cancelling shows the passcode field. The real passcode opens the vault,
+ * the fake one or any wrong one opens the decoy.
  */
 @Composable
 fun LockScreen(vault: Vault) {
@@ -148,7 +151,7 @@ fun LockScreen(vault: Vault) {
 
     // Sensor listening starts only after the logo is tapped: on under-display sensors (Pixel) the
     // system draws a fingerprint icon while an app listens, and the start screen must show only the logo.
-    if (bioOn && fpOnly) {
+    if (false) {
         val active = showPass && resumed.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) && windowInfo.isWindowFocused
         androidx.compose.runtime.DisposableEffect(active) {
             var signal: android.os.CancellationSignal? = null
@@ -196,13 +199,24 @@ fun LockScreen(vault: Vault) {
 
     LaunchedEffect(showPass) {
         // With fingerprint on, keep the keyboard down so the sensor stays free; tap the field to type.
-        if (showPass && !(bioOn && fpOnly)) {
+        if (showPass) {
             androidx.compose.runtime.snapshotFlow { windowInfo.isWindowFocused }.first { it }
             delay(150); runCatching { focus.requestFocus() }; keyboard?.show()
         }
     }
     androidx.activity.compose.BackHandler(enabled = showPass) { showPass = false; pass = ""; keyboard?.hide() }
+    // Like Signal: the system fingerprint prompt opens as soon as the app is on screen.
+    var prompted by remember { mutableStateOf(false) }
+    LaunchedEffect(bioOn) {
+        if (bioOn && !prompted) {
+            androidx.compose.runtime.snapshotFlow { resumed.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) && windowInfo.isWindowFocused }.first { it }
+            delay(200)
+            prompted = true
+            systemPrompt()
+        }
+    }
 
+    Box(Modifier.fillMaxSize()) {
     Box(
         Modifier.fillMaxSize().background(
             Brush.radialGradient(listOf(Color(0xFF0E2A1E), VD.Bg), radius = 1100f)
@@ -218,7 +232,12 @@ fun LockScreen(vault: Vault) {
                     .clip(RoundedCornerShape(if (showPass) 30.dp else 40.dp))
                     .background(Brush.linearGradient(listOf(Color(0xFF123F2C), Color(0xFF05120D))))
                     .border(1.dp, VD.Accent.copy(alpha = 0.22f), RoundedCornerShape(if (showPass) 30.dp else 40.dp))
-                    .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { if (bioOn && !fpOnly && !showPass) systemPrompt() else showPass = true },
+                    .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {
+                        when {
+                            bioOn && !showPass -> systemPrompt()
+                            else -> showPass = true
+                        }
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 androidx.compose.foundation.Image(
@@ -234,12 +253,12 @@ fun LockScreen(vault: Vault) {
                 exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkVertically()
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (bioOn && fpOnly) {
+                    if (false) {
                         Spacer(Modifier.height(10.dp))
                         Text(tr("Touch the sensor or enter the passcode", "Докосни сензора или въведи паролата"),
                             style = MaterialTheme.typography.bodyMedium, color = VD.Muted, textAlign = TextAlign.Center)
                     }
-                    Spacer(Modifier.height(if (bioOn && fpOnly) 22.dp else 32.dp))
+                    Spacer(Modifier.height(32.dp))
                     PasscodeField(pass, { pass = it }, tr("Passcode", "Парола"), Modifier.focusRequester(focus), onDone = ::submit)
                     Spacer(Modifier.height(16.dp))
                     PrimaryButton(tr("Unlock", "Отключи"), enabled = pass.isNotEmpty(), busy = busy, onClick = ::submit)
@@ -253,6 +272,7 @@ fun LockScreen(vault: Vault) {
             }
             Spacer(Modifier.weight(if (showPass) 0.6f else 1.2f))
         }
+    }
     }
 }
 
