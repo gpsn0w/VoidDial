@@ -22,7 +22,7 @@ VoidDial is a phone app built for privacy. It works as your normal dialer (calls
 
 ## Permissions declaration (Play Console → App content)
 - Call log & phone: **Default phone handler** (VoidDial asks to become the default dialer).
-- Contacts: caller names.
+- Contacts (read / write): caller names, the built-in contacts app (add, edit, delete, favourites).
 - Microphone: call recording (user-started) and the voice assistant.
 - Full-screen intent: incoming calls (calling app — allowed).
 - Foreground service type `phoneCall`: the in-call service while a call is on.

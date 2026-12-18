@@ -49,9 +49,12 @@ class InCallActivity : ComponentActivity() {
 
                 LaunchedEffect(calls.isEmpty()) { if (calls.isEmpty()) { delay(700); finishAndRemoveTask() } }
 
-                val cur = calls.firstOrNull { it.state == Call.STATE_RINGING }
-                    ?: calls.firstOrNull { it.state == Call.STATE_ACTIVE }
-                    ?: calls.firstOrNull()
+                // Conference members are shown through their conference, not one by one.
+                val top = calls.filter { it.call.parent == null }
+                val cur = top.firstOrNull { it.state == Call.STATE_RINGING }
+                    ?: top.firstOrNull { it.state == Call.STATE_ACTIVE }
+                    ?: top.firstOrNull()
+                val second = top.firstOrNull { it !== cur && it.state != Call.STATE_DISCONNECTED }
                 val number = cur?.number ?: ""
                 val (name, isPrivate) = names.getOrPut(number) { resolveName(vault, number) }
                 val status = when (cur?.state) {
@@ -78,7 +81,20 @@ class InCallActivity : ComponentActivity() {
                 val atEar = cur != null && cur.state in setOf(Call.STATE_DIALING, Call.STATE_CONNECTING, Call.STATE_ACTIVE, Call.STATE_HOLDING) &&
                     audio?.route == CallAudioState.ROUTE_EARPIECE && !screening && !voicePanel
                 LaunchedEffect(atEar) { proximity.set(atEar) }
-                val title = name ?: number.ifBlank { tr("Unknown", "Неизвестен") }
+                val isConf = cur?.call?.details?.hasProperty(Call.Details.PROPERTY_CONFERENCE) == true
+                val title = if (isConf) tr("Conference call", "Конферентен разговор") + " (${cur.call.children.size})"
+                    else name ?: number.ifBlank { tr("Unknown", "Неизвестен") }
+                val otherLabel = second?.let { s ->
+                    val (n2, _) = names.getOrPut(s.number) { resolveName(vault, s.number) }
+                    (n2 ?: s.number.ifBlank { tr("Unknown", "Неизвестен") }) + " · " + when (s.state) {
+                        Call.STATE_HOLDING -> tr("on hold", "задържан")
+                        Call.STATE_RINGING -> tr("calling", "звъни")
+                        Call.STATE_ACTIVE -> tr("active", "активен")
+                        else -> tr("connecting", "свързване")
+                    }
+                }
+                val canMerge = cur != null && second != null && cur.state == Call.STATE_ACTIVE &&
+                    (second.call in cur.call.conferenceableCalls || cur.call.details?.can(Call.Details.CAPABILITY_MERGE_CONFERENCE) == true)
                 if ((screening || voicePanel) && cur?.state == Call.STATE_ACTIVE) {
                     AssistScreen(
                         title = title, status = status, screening = screening,
@@ -89,7 +105,7 @@ class InCallActivity : ComponentActivity() {
                     return@VoidTheme
                 }
                 CallScreen(
-                    title = name ?: number.ifBlank { tr("Unknown", "Неизвестен") },
+                    title = title,
                     subtitle = if (name != null && !isPrivate) number else null,
                     status = status,
                     isPrivate = isPrivate,
@@ -109,6 +125,15 @@ class InCallActivity : ComponentActivity() {
                     onHold = { cur?.let { CallManager.hold(it.call, !controls.held) } },
                     onRecord = { CallManager.toggleRecording() },
                     onDtmf = { ch -> cur?.let { CallManager.dtmf(it.call, ch) } },
+                    onReply = if (cur?.state == Call.STATE_RINGING && cur.call.details?.can(Call.Details.CAPABILITY_RESPOND_VIA_TEXT) == true)
+                        { text: String -> cur.call.reject(true, text) } else null,
+                    other = otherLabel,
+                    onSwap = if (second != null && cur?.state == Call.STATE_ACTIVE && second.state == Call.STATE_HOLDING) {
+                        { second.call.unhold() } // Telecom puts the active call on hold itself
+                    } else null,
+                    onMerge = if (canMerge) {
+                        { if (second!!.call in cur!!.call.conferenceableCalls) cur.call.conference(second.call) else cur.call.mergeConference() }
+                    } else null,
                     onVoice = {
                         VoiceAssistant.init(this@InCallActivity)
                         if (!controls.speaker) CallManager.setSpeaker(true)

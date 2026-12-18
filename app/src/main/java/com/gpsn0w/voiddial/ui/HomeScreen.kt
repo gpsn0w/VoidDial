@@ -2,6 +2,7 @@
 
 package com.gpsn0w.voiddial.ui
 
+import androidx.compose.material3.FloatingActionButton
 import com.gpsn0w.voiddial.core.tr
 import com.gpsn0w.voiddial.core.Decoy
 import com.gpsn0w.voiddial.core.Prefs
@@ -125,6 +126,16 @@ fun HomeScreen(vault: Vault, decoy: Boolean, pendingNumber: MutableState<String?
         containerColor = VD.Surface
     )
 
+    // Contact card / editor take the whole screen, like a normal contacts app.
+    var contactNav by remember { mutableStateOf<ContactNav?>(null) }
+    val nav: (ContactNav) -> Unit = { contactNav = it }
+    when (val cn = contactNav) {
+        is ContactNav.Detail -> { ContactDetail(vault, cn.id, onBack = { contactNav = null; refresh++ }, onEdit = { contactNav = ContactNav.Edit(it) }, onChanged = { refresh++ }); return }
+        is ContactNav.Edit -> { ContactEditor(cn.c) { contactNav = ContactNav.Detail(cn.c.id); refresh++ }; return }
+        is ContactNav.New -> { ContactEditor(null, prefill = cn.number) { id -> contactNav = id?.let { ContactNav.Detail(it) }; refresh++ }; return }
+        null -> {}
+    }
+
     if (settings && !decoy) {
         SettingsScreen(vault, onBack = { settings = false }, onRole = { roleLauncher.launch(Phone.roleIntent(ctx, it)) })
         return
@@ -169,9 +180,9 @@ fun HomeScreen(vault: Vault, decoy: Boolean, pendingNumber: MutableState<String?
                 }
             }
             when (tab) {
-                Tab.KEYPAD -> KeypadTab(vault, decoy, number) { number = it }
+                Tab.KEYPAD -> KeypadTab(vault, decoy, number, refresh, nav) { number = it }
                 Tab.RECENTS -> RecentsTab(vault, decoy, refresh) { pendingNumber.value = it }
-                Tab.CONTACTS -> ContactsTab(vault, decoy, refresh, onPick = { pendingNumber.value = it }) { refresh++ }
+                Tab.CONTACTS -> ContactsTab(vault, decoy, refresh, onPick = { pendingNumber.value = it }, nav = nav) { refresh++ }
                 Tab.VAULT -> VaultTab(vault)
                 Tab.TOOLS -> ToolsTab(vault)
             }
@@ -198,25 +209,64 @@ fun Banner(title: String, body: String, onClick: () -> Unit) {
 
 // ------------------------------------------------------------------------------------ keypad
 @Composable
-private fun KeypadTab(vault: Vault, decoy: Boolean, number: String, onNumber: (String) -> Unit) {
+private fun KeypadTab(vault: Vault, decoy: Boolean, number: String, refresh: Int, nav: (ContactNav) -> Unit, onNumber: (String) -> Unit) {
     val ctx = LocalContext.current
-    val match by produceState<String?>(null, number, decoy) {
-        value = if (decoy || Crypto.normalize(number).length < 6) null
-        else withContext(Dispatchers.IO) {
-            vault.nameFor(number) ?: Phone.contacts(ctx).firstOrNull { Crypto.normalize(it.number) == Crypto.normalize(number) }?.name
+    // Everyone the keypad can find: phone contacts + private ones (real vault) or the fake ones (decoy).
+    val people by produceState(emptyList<Pair<PhoneContact, Boolean>>(), decoy, refresh) {
+        value = withContext(Dispatchers.IO) {
+            if (decoy) {
+                if (Decoy.enabled(ctx)) Decoy.contacts(ctx).mapIndexed { i, c -> PhoneContact(-1000L - i, c.name, listOf(PhoneNumber(c.number)), false) to false } else emptyList()
+            } else ContactsStore.all(ctx).map { it to false } +
+                vault.contacts().mapIndexed { i, c -> PhoneContact(-1L - i, c.name, listOf(PhoneNumber(c.number)), false) to true }
         }
     }
+    val found = remember(number, people) {
+        val byContact = people.associateBy({ it.first }, { it.second })
+        ContactsStore.search(people.map { it.first }, number).map { (c, num) -> Triple(c, num, byContact[c] == true) }
+    }
+    val exact = found.any { Crypto.normalize(it.second) == Crypto.normalize(number) }
+
+
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.weight(1f))
+        // suggestions while typing (T9 by name — Latin and Cyrillic — or by number)
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), reverseLayout = true, contentPadding = PaddingValues(vertical = 4.dp)) {
+            items(found.take(12), key = { "s" + it.first.id + it.second }) { (c, num, private) ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { onNumber(num.filter { it.isDigit() || it == '+' }) }
+                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Avatar(c.name, size = 38.dp, private = private)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(c.name, style = MaterialTheme.typography.titleSmall, color = VD.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(num, style = MaterialTheme.typography.bodySmall, color = VD.Muted, maxLines = 1)
+                    }
+                    IconButton(onClick = { Phone.call(ctx, num) }) { Icon(VIcons.Call, tr("Call", "Обаждане"), tint = VD.Accent, modifier = Modifier.size(20.dp)) }
+                }
+            }
+        }
         Text(
             number.ifEmpty { " " },
             fontSize = when { number.length > 16 -> 24.sp; number.length > 12 -> 30.sp; else -> 38.sp },
             color = VD.Text, maxLines = 1, overflow = TextOverflow.Clip, softWrap = false,
             modifier = Modifier.padding(horizontal = 24.dp)
         )
-        Text(match ?: " ", style = MaterialTheme.typography.bodyMedium, color = VD.Accent)
-        Spacer(Modifier.height(20.dp))
-        Dialpad(onKey = { onNumber(number + it) }, onLong = { if (it == '0') onNumber(number + "+") })
+        Box(Modifier.height(36.dp), contentAlignment = Alignment.Center) {
+            when {
+                exact -> Text(found.first { Crypto.normalize(it.second) == Crypto.normalize(number) }.first.name, style = MaterialTheme.typography.bodyMedium, color = VD.Accent)
+                !decoy && number.count { it.isDigit() } >= 5 -> TextButton(onClick = { nav(ContactNav.New(number)) }) {
+                    Icon(Icons.Filled.Add, null, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(tr("Add to contacts", "Добави в контактите"))
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Dialpad(onKey = { onNumber(number + it) }, onLong = {
+            when (it) {
+                '0' -> onNumber(number + "+")
+                '1' -> if (number.isEmpty()) Phone.voicemail(ctx)
+            }
+        })
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth().padding(bottom = 20.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.size(88.dp))
@@ -317,7 +367,7 @@ private fun CallRow(r: RecentRow, onClick: () -> Unit, onLong: () -> Unit) {
 
 // ------------------------------------------------------------------------------------ contacts
 @Composable
-private fun ContactsTab(vault: Vault, decoy: Boolean, refresh: Int, onPick: (String) -> Unit, onChanged: () -> Unit) {
+private fun ContactsTab(vault: Vault, decoy: Boolean, refresh: Int, onPick: (String) -> Unit, nav: (ContactNav) -> Unit, onChanged: () -> Unit) {
     val ctx = LocalContext.current
     var q by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
@@ -325,8 +375,9 @@ private fun ContactsTab(vault: Vault, decoy: Boolean, refresh: Int, onPick: (Str
     val hidden by produceState(emptyList<HiddenContact>(), refresh, decoy) {
         value = if (decoy) emptyList() else withContext(Dispatchers.IO) { vault.contacts() }
     }
-    val sys by produceState(emptyList<SysContact>(), refresh, decoy) {
-        value = if (decoy) emptyList() else withContext(Dispatchers.IO) { Phone.contacts(ctx) }
+    var bump by remember { mutableIntStateOf(0) }
+    val phone by produceState(emptyList<PhoneContact>(), refresh, decoy, bump) {
+        value = if (decoy) emptyList() else withContext(Dispatchers.IO) { ContactsStore.all(ctx) }
     }
     if (decoy && Decoy.enabled(ctx)) {
         val fake = remember { Decoy.contacts(ctx) }
@@ -351,38 +402,62 @@ private fun ContactsTab(vault: Vault, decoy: Boolean, refresh: Int, onPick: (Str
     }
     if (decoy) { EmptyState(VIcons.Contacts, tr("No contacts", "Няма контакти"), tr("Contacts you add will appear here.", "Контактите, които добавиш, ще се появят тук.")); return }
 
+
     fun ok(name: String, num: String) = q.isBlank() || name.contains(q, true) || num.filter { it.isDigit() }.contains(q.filter { it.isDigit() }.ifEmpty { "\u0000" })
     val fh = hidden.filter { ok(it.name, it.number) }
-    val fs = sys.filter { ok(it.name, it.number) }
+    val fs = phone.filter { c -> ok(c.name, c.numbers.joinToString(" ") { it.number }) }
+    val favs = if (q.isBlank()) phone.filter { it.starred } else emptyList()
 
-    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-        item {
-            OutlinedTextField(
-                q, { q = it }, placeholder = { Text(tr("Search contacts", "Търси контакти")) },
-                leadingIcon = { Icon(Icons.Filled.Search, null, tint = VD.Muted) },
-                singleLine = true, shape = RoundedCornerShape(28.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = VD.Surface, unfocusedContainerColor = VD.Surface,
-                    unfocusedBorderColor = Color.Transparent, focusedBorderColor = VD.Accent
-                ),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-            )
-        }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionLabel(tr("Private · encrypted", "Лични · криптирани"), Modifier.weight(1f))
-                TextButton(onClick = { adding = true }, modifier = Modifier.padding(end = 8.dp, top = 8.dp)) {
-                    Icon(Icons.Filled.Add, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("Add", "Добави"))
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
+            item {
+                OutlinedTextField(
+                    q, { q = it }, placeholder = { Text(tr("Search contacts", "Търси контакти")) },
+                    leadingIcon = { Icon(Icons.Filled.Search, null, tint = VD.Muted) },
+                    singleLine = true, shape = RoundedCornerShape(28.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = VD.Surface, unfocusedContainerColor = VD.Surface,
+                        unfocusedBorderColor = Color.Transparent, focusedBorderColor = VD.Accent
+                    ),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
+            item { FavoritesRow(favs) { nav(ContactNav.Detail(it.id)) } }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SectionLabel(tr("Private · encrypted", "Лични · криптирани"), Modifier.weight(1f))
+                    TextButton(onClick = { adding = true }, modifier = Modifier.padding(end = 8.dp, top = 8.dp)) {
+                        Icon(Icons.Filled.Add, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(tr("Add", "Добави"))
+                    }
                 }
             }
+            if (fh.isEmpty()) item {
+                Text(tr("Private contacts never touch the system address book. Open any contact → Move to private.", "Личните контакти не са в указателя на телефона. Отвори контакт → Премести в личните."),
+                    style = MaterialTheme.typography.bodyMedium, color = VD.Muted, modifier = Modifier.padding(horizontal = 20.dp))
+            }
+            items(fh, key = { it.id }) { c -> ContactRow(c.name, c.number, true, { Phone.call(ctx, c.number) }, { deleting = c }) }
+            item { SectionLabel(tr("Phone contacts", "Контакти в телефона") + " · ${phone.size}") }
+            if (phone.isEmpty()) item {
+                Text(tr("No contacts yet. Tap + to add one.", "Още няма контакти. Натисни +, за да добавиш."),
+                    style = MaterialTheme.typography.bodyMedium, color = VD.Muted, modifier = Modifier.padding(horizontal = 20.dp))
+            }
+            var last = ""
+            fs.forEach { c ->
+                val sec = sectionOf(c.name)
+                if (sec != last && q.isBlank()) {
+                    last = sec
+                    item(key = "h$sec") {
+                        Text(sec, style = MaterialTheme.typography.titleSmall, color = VD.Accent, modifier = Modifier.padding(start = 24.dp, top = 12.dp, bottom = 2.dp))
+                    }
+                }
+                item(key = "c" + c.id) { PhoneContactRow(c, onOpen = { nav(ContactNav.Detail(c.id)) }, onCall = { Phone.call(ctx, c.first) }) }
+            }
         }
-        if (fh.isEmpty()) item {
-            Text(tr("Private contacts never touch the system address book. Calls with them can be auto-recorded and erased from the system log.", "Личните контакти никога не влизат в системния указател. Разговорите с тях могат да се записват автоматично и да се трият от системния списък."),
-                style = MaterialTheme.typography.bodyMedium, color = VD.Muted, modifier = Modifier.padding(horizontal = 20.dp))
-        }
-        items(fh, key = { it.id }) { c -> ContactRow(c.name, c.number, true, { Phone.call(ctx, c.number) }, { deleting = c }) }
-        item { SectionLabel(tr("Phone contacts", "Контакти в телефона")) }
-        items(fs, key = { "s" + it.name + it.number }) { c -> ContactRow(c.name, c.number, false, { Phone.call(ctx, c.number) }, {}) }
+        FloatingActionButton(
+            onClick = { nav(ContactNav.New("")) },
+            containerColor = VD.Accent, contentColor = VD.OnAccent,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp)
+        ) { Icon(Icons.Filled.Add, tr("New contact", "Нов контакт")) }
     }
 
     if (adding) AddContactDialog(onDismiss = { adding = false }) { n, num -> vault.addContact(n, num); adding = false; onChanged() }

@@ -1,5 +1,6 @@
 package com.gpsn0w.voiddial.ui
 
+import androidx.compose.foundation.clickable
 import com.gpsn0w.voiddial.core.tr
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
@@ -73,8 +74,15 @@ fun CallScreen(
     onRecord: () -> Unit = {},
     onDtmf: (Char) -> Unit = {},
     onVoice: (() -> Unit)? = null,
+    /** Decline with a text message (null when the network can't do it). */
+    onReply: ((String) -> Unit)? = null,
+    /** The other call during call waiting, e.g. "Иван · on hold". */
+    other: String? = null,
+    onSwap: (() -> Unit)? = null,
+    onMerge: (() -> Unit)? = null,
 ) {
     var keypad by remember { mutableStateOf(false) }
+    var replying by remember { mutableStateOf(false) }
     var dtmf by remember { mutableStateOf("") }
 
     Box(
@@ -97,8 +105,21 @@ fun CallScreen(
                 }
             }
 
+            if (other != null) {
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(VD.Surface).padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(VIcons.Pause, null, tint = VD.Muted, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.size(8.dp))
+                    Text(other, style = MaterialTheme.typography.bodyMedium, color = VD.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    onSwap?.let { TextButton(onClick = it) { Text(tr("Swap", "Размени")) } }
+                    onMerge?.let { TextButton(onClick = it) { Text(tr("Merge", "Обедини")) } }
+                }
+            }
             if (!keypad) {
-                Spacer(Modifier.height(48.dp))
+                Spacer(Modifier.height(if (other != null) 24.dp else 48.dp))
                 PulsingAvatar(title, isPrivate, ringing)
                 Spacer(Modifier.height(24.dp))
                 Text(
@@ -121,10 +142,18 @@ fun CallScreen(
             Spacer(Modifier.weight(1f))
 
             if (ringing) {
+                if (onReply != null) {
+                    TextButton(onClick = { replying = true }) {
+                        Icon(VIcons.Sms, null, tint = VD.Muted, modifier = Modifier.size(18.dp)); Spacer(Modifier.size(6.dp))
+                        Text(tr("Reply with message", "Откажи със съобщение"), color = VD.Muted)
+                    }
+                    Spacer(Modifier.height(20.dp))
+                }
                 Row(Modifier.fillMaxWidth().padding(bottom = 56.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                     RoundAction(VIcons.CallEnd, tr("Decline", "Отказ"), onDecline, bg = VD.Red, size = 76.dp)
                     RoundAction(VIcons.Call, tr("Answer", "Вдигни"), onAnswer, bg = VD.Green, size = 76.dp)
                 }
+                if (replying && onReply != null) ReplyDialog({ replying = false }) { replying = false; onReply(it) }
             } else {
                 AnimatedVisibility(keypad, enter = fadeIn(), exit = fadeOut()) {
                     Column {
@@ -190,4 +219,34 @@ private fun RecBadge() {
         Spacer(Modifier.size(6.dp))
         Text("REC", style = MaterialTheme.typography.labelSmall, color = VD.Red)
     }
+}
+
+@Composable
+private fun ReplyDialog(onDismiss: () -> Unit, onSend: (String) -> Unit) {
+    var custom by remember { mutableStateOf("") }
+    val quick = listOf(
+        tr("Can't talk now. Call you later.", "Не мога да говоря сега. Ще ти звънна после."),
+        tr("I'm on my way.", "На път съм."),
+        tr("In a meeting — text me.", "На среща съм — пиши ми."),
+        tr("Call me in 5 minutes.", "Звънни ми след 5 минути."),
+    )
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss, containerColor = VD.Surface,
+        title = { Text(tr("Decline and send", "Откажи и изпрати")) },
+        text = {
+            Column {
+                quick.forEach { q ->
+                    Text(q, style = MaterialTheme.typography.bodyLarge, color = VD.Text,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onSend(q) }.padding(vertical = 12.dp, horizontal = 4.dp))
+                }
+                Spacer(Modifier.height(8.dp))
+                androidx.compose.material3.OutlinedTextField(custom, { custom = it }, placeholder = { Text(tr("Write your own…", "Напиши свое…")) },
+                    shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth(),
+                    trailingIcon = { androidx.compose.material3.IconButton(enabled = custom.isNotBlank(), onClick = { onSend(custom.trim()) }) {
+                        Icon(VIcons.Send, tr("Send", "Изпрати"), tint = if (custom.isNotBlank()) VD.Accent else VD.Muted) } })
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "Отказ")) } }
+    )
 }

@@ -24,6 +24,13 @@ object Phone {
         runCatching { ctx.startActivity(Intent(Intent.ACTION_CALL, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
+    /** Long-press 1: the carrier's voicemail. */
+    fun voicemail(ctx: Context) {
+        val uri = Uri.fromParts("voicemail", "", null)
+        runCatching { ctx.getSystemService(TelecomManager::class.java).placeCall(uri, null) }
+            .onFailure { android.widget.Toast.makeText(ctx, com.gpsn0w.voiddial.core.tr("No voicemail number set by your carrier", "Операторът няма зададен номер за гласова поща"), android.widget.Toast.LENGTH_SHORT).show() }
+    }
+
     fun isDefaultDialer(ctx: Context) = ctx.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_DIALER)
     fun isScreener(ctx: Context) = ctx.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_CALL_SCREENING)
     fun roleIntent(ctx: Context, role: String): Intent = ctx.getSystemService(RoleManager::class.java).createRequestRoleIntent(role)
@@ -58,7 +65,7 @@ object Phone {
 
     val runtimePerms: Array<String> get() = buildList {
         add(Manifest.permission.CALL_PHONE); add(Manifest.permission.READ_PHONE_STATE)
-        add(Manifest.permission.READ_CONTACTS); add(Manifest.permission.RECORD_AUDIO)
+        add(Manifest.permission.READ_CONTACTS); add(Manifest.permission.WRITE_CONTACTS); add(Manifest.permission.RECORD_AUDIO)
         add(Manifest.permission.READ_CALL_LOG); add(Manifest.permission.WRITE_CALL_LOG)
         if (android.os.Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
     }.toTypedArray()
