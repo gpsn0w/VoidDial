@@ -37,6 +37,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -155,27 +157,36 @@ fun LockScreen(vault: Vault) {
             "Отпечатъците на телефона са променени. Отключи с паролата и включи отново отключването с пръст.")
     }
 
-    // Sensor listening starts only after the logo is tapped: on under-display sensors (Pixel) the
-    // system draws a fingerprint icon while an app listens, and the start screen must show only the logo.
+    // Fingerprint listening. On newer Pixels Android shows its own fingerprint sheet while an app
+    // listens; closing it (X) must leave the PIN field usable, so it doesn't come back by itself:
+    // the fingerprint button or the logo starts it again.
+    var bioPaused by remember { mutableStateOf(false) }
+    var bioRound by remember { mutableIntStateOf(0) }
+    var focusedOnce by remember { mutableStateOf(false) }
+    if (windowInfo.isWindowFocused) focusedOnce = true
     if (bioOn && fpOnly) {
-        val active = !inCall && resumed.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) && windowInfo.isWindowFocused
-        androidx.compose.runtime.DisposableEffect(active) {
+        // Focus is only needed for the first start: the system sheet takes focus while it is up.
+        val active = !inCall && !bioPaused && focusedOnce && resumed.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        androidx.compose.runtime.DisposableEffect(active, bioRound) {
             var signal: android.os.CancellationSignal? = null
+            var ours = false
             if (active) {
                 val weakMode = vault.biometricWeak()
                 when (val init = vault.biometricIv()?.let { B.decryptCipher(it, weakMode) }) {
                     is com.gpsn0w.voiddial.core.Biometric.Init.Ok -> signal = B.listen(ctx, init.cipher, weakMode, object : com.gpsn0w.voiddial.core.Biometric.Listener {
                         override fun ok(cipher: javax.crypto.Cipher?) { if (cipher == null || !vault.unlockBiometric(cipher)) nudge() }
                         override fun miss() { nudge() }
-                        override fun error(code: Int, msg: String) { /* e.g. lockout: the passcode still works */ }
+                        // Closed by the user, lockout, …: stay on the PIN field until asked again.
+                        override fun error(code: Int, msg: String) { if (!ours) bioPaused = true }
                     })
                     null -> {}
                     else -> invalidated()
                 }
             }
-            onDispose { signal?.cancel() }
+            onDispose { ours = true; signal?.cancel() }
         }
     }
+    fun fingerprintAgain() { bioPaused = false; bioRound++ }
 
     // Phones without fingerprint-only support: system prompt when the logo is tapped.
     fun systemPrompt() {
@@ -208,10 +219,10 @@ fun LockScreen(vault: Vault) {
         }
     }
 
-    LaunchedEffect(showPass) {
+    LaunchedEffect(showPass, bioPaused) {
         // With fingerprint on, keep the keyboard down so the sensor stays free; tap the field to type.
         // With fingerprint on, the keyboard stays down so the sensor (under the screen) is free.
-        if (showPass && !(bioOn && fpOnly) && !inCall) {
+        if (showPass && !(bioOn && fpOnly && !bioPaused) && !inCall) {
             androidx.compose.runtime.snapshotFlow { windowInfo.isWindowFocused }.first { it }
             delay(150); runCatching { focus.requestFocus() }; keyboard?.show()
         }
@@ -248,7 +259,7 @@ fun LockScreen(vault: Vault) {
                     .combinedClickable(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
                         onLongClick = {},
-                        onClick = { if (bioOn && !fpOnly && !inCall) systemPrompt() },
+                        onClick = { if (bioOn && !inCall) { if (fpOnly) fingerprintAgain() else systemPrompt() } },
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -274,6 +285,13 @@ fun LockScreen(vault: Vault) {
                     PasscodeField(pass, { pass = it }, tr("PIN", "ПИН"), Modifier.focusRequester(focus), onDone = ::submit)
                     Spacer(Modifier.height(16.dp))
                     PrimaryButton(tr("Unlock", "Отключи"), enabled = pass.isNotEmpty(), busy = busy, onClick = ::submit)
+                    if (bioOn && fpOnly && bioPaused && !inCall) {
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(onClick = { keyboard?.hide(); fingerprintAgain() }) {
+                            Icon(VIcons.Fingerprint, null, tint = VD.Accent, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
+                            Text(tr("Use fingerprint", "С отпечатък"), color = VD.Accent)
+                        }
+                    }
                     note?.let { Spacer(Modifier.height(12.dp)); Text(it, color = VD.Amber, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center) }
                     Spacer(Modifier.height(8.dp))
                     TextButton(onClick = {
