@@ -86,6 +86,7 @@ class VoidInCallService : InCallService() {
     }
 
     override fun onCallAdded(call: Call) {
+        com.gpsn0w.voiddial.VoidApp.keepPowerButtonFromHangingUp(this)
         started[call] = System.currentTimeMillis()
         var lastNumber = CallManager.number(call)
         val cb = object : Call.Callback() {
