@@ -167,22 +167,11 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
                 ChoiceRow(tr("Auto-lock", "Автоматично заключване"), listOf(0 to tr("Immediately", "Веднага"), 30 to tr("After 30 s", "След 30 сек"), 60 to tr("After 1 min", "След 1 мин"), 300 to tr("After 5 min", "След 5 мин")), autoLock) { autoLock = it; p.autoLockSec = it }
                 ToggleRow(tr("Lock when screen turns off", "Заключване при изгасен екран"), null, lockOff) { lockOff = it; p.lockOnScreenOff = it }
                 ToggleRow(tr("Unlock with fingerprint", "Отключване с пръстов отпечатък"),
-                    tr("Opens the real vault. If someone forces you, tap “Use passcode” and type any wrong passcode — the empty decoy opens.",
-                        "Отваря истинския сейф. Ако някой те принуди, натисни „С парола“ и въведи грешна парола — отваря се празната примамка."), bio) { on ->
+                    tr("Opens the real vault. If someone forces you, tap “Use passcode” and type any wrong passcode — the decoy opens.",
+                        "Отваря истинския сейф. Ако някой те принуди, натисни „С парола“ и въведи грешна парола — отваря се примамката."), bio) { on ->
                     if (!on) { vault.disableBiometric(); bio = false; return@ToggleRow }
-                    val act = ctx as? android.app.Activity
-                    val B = com.gpsn0w.voiddial.core.Biometric
-                    B.problem(ctx)?.let { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_LONG).show(); return@ToggleRow }
-                    val weakMode = !B.strong(ctx)
-                    val cipher = B.encryptCipher(weakMode)
-                    if (act == null || cipher == null) {
-                        android.widget.Toast.makeText(ctx, tr("Couldn't create the fingerprint key on this phone.", "Не успях да създам ключ за отпечатъка на този телефон."), android.widget.Toast.LENGTH_LONG).show()
-                        return@ToggleRow
-                    }
-                    B.prompt(act, tr("Confirm fingerprint", "Потвърди отпечатъка"), tr("Cancel", "Отказ"), cipher, weakMode) { c ->
-                        bio = c != null && vault.enableBiometric(c, weakMode)
-                        if (!bio) com.gpsn0w.voiddial.core.Biometric.deleteKey()
-                    }
+                    val act = ctx as? android.app.Activity ?: return@ToggleRow
+                    enableFingerprint(act, vault) { bio = it }
                 }
                 SettingRow(tr("Change passcode", "Смяна на паролата"), null) { dialog = "change" }
             }

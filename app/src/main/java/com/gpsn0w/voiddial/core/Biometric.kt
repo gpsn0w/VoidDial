@@ -97,10 +97,14 @@ object Biometric {
     }
 
     /** Cipher for enabling (encrypt). Recreates the key so an old enrolment can't be reused. */
+    /** Last failure, shown to the user (null after success / cancel). */
+    @Volatile var lastError: String? = null
+    private fun fail(where: String, e: Throwable) { lastError = "$where: ${e.javaClass.simpleName} ${e.message ?: ""}".trim(); android.util.Log.w("VoidDial", lastError, e) }
+
     fun encryptCipher(weakMode: Boolean = false): Cipher? = runCatching {
         deleteKey()
         Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, if (weakMode) weakKey(true) else key(true)) }
-    }.getOrNull()
+    }.onFailure { fail("key", it) }.getOrNull()
 
     sealed class Init { class Ok(val cipher: Cipher) : Init(); object Invalidated : Init(); object Missing : Init() }
 
@@ -125,13 +129,18 @@ object Biometric {
             if (weakMode) BiometricManager.Authenticators.BIOMETRIC_WEAK else BiometricManager.Authenticators.BIOMETRIC_STRONG)
         val cb = object : BiometricPrompt.AuthenticationCallback() {
                     override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult) = finish(if (weakMode) cipher else r.cryptoObject?.cipher)
-                    override fun onAuthenticationError(code: Int, msg: CharSequence) = finish(null)
+                    override fun onAuthenticationError(code: Int, msg: CharSequence) {
+                        // user cancel / negative button are not errors worth showing
+                        lastError = if (code == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED || code == BiometricPrompt.BIOMETRIC_ERROR_CANCELED) null else "$msg ($code)"
+                        lastError?.let { android.util.Log.w("VoidDial", "prompt error $it") }
+                        finish(null)
+                    }
                     // Finger not recognised: after a few tries go straight to the passcode.
                     override fun onAuthenticationFailed() { if (++fails >= maxFails) { cancel.cancel(); finish(null) } }
                 }
         runCatching {
             if (weakMode) b.build().authenticate(cancel, exec, cb)
             else b.build().authenticate(BiometricPrompt.CryptoObject(cipher), cancel, exec, cb)
-        }.onFailure { finish(null) }
+        }.onFailure { fail("prompt", it); finish(null) }
     }
 }

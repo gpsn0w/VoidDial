@@ -4,6 +4,7 @@ package com.gpsn0w.voiddial.ui
 
 import com.gpsn0w.voiddial.core.tr
 import com.gpsn0w.voiddial.core.Decoy
+import com.gpsn0w.voiddial.core.Prefs
 import android.app.role.RoleManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -100,6 +101,24 @@ fun HomeScreen(vault: Vault, decoy: Boolean, pendingNumber: MutableState<String?
         if (missing.isNotEmpty()) permLauncher.launch(missing.toTypedArray())
     }
     val isDefault = remember(refresh) { Phone.isDefaultDialer(ctx) }
+
+    // After a passcode unlock, offer fingerprint once if the phone has one and it's off.
+    var offerBio by remember {
+        mutableStateOf(!decoy && !vault.hasBiometric() && !Prefs(ctx).bioOffered && com.gpsn0w.voiddial.core.Biometric.available(ctx))
+    }
+    if (offerBio) AlertDialog(
+        onDismissRequest = { offerBio = false; Prefs(ctx).bioOffered = true },
+        icon = { Icon(VIcons.Fingerprint, null, tint = VD.Accent) },
+        title = { Text(tr("Unlock with fingerprint?", "Отключване с отпечатък?")) },
+        text = { Text(tr("Next time just touch the sensor. The passcode still works, and a wrong one still opens the decoy.",
+            "Следващия път само докосни сензора. Паролата пак работи, а грешна парола пак отваря примамката.")) },
+        confirmButton = { TextButton(onClick = {
+            offerBio = false; Prefs(ctx).bioOffered = true
+            (ctx as? android.app.Activity)?.let { enableFingerprint(it, vault) {} }
+        }) { Text(tr("Turn on", "Включи")) } },
+        dismissButton = { TextButton(onClick = { offerBio = false; Prefs(ctx).bioOffered = true }) { Text(tr("Not now", "Не сега")) } },
+        containerColor = VD.Surface
+    )
 
     if (settings && !decoy) {
         SettingsScreen(vault, onBack = { settings = false }, onRole = { roleLauncher.launch(Phone.roleIntent(ctx, it)) })
