@@ -43,6 +43,7 @@ class FakeCallActivity : ComponentActivity() {
         val name = intent.getStringExtra(FakeCall.EXTRA_NAME).orEmpty()
         val number = intent.getStringExtra(FakeCall.EXTRA_NUMBER).orEmpty()
         startRinging()
+        val proximity = com.gpsn0w.voiddial.ui.Proximity(this).also { prox = it }
 
         setContent {
             VoidTheme {
@@ -65,6 +66,7 @@ class FakeCallActivity : ComponentActivity() {
                     onSpeaker = { controls = controls.copy(speaker = !controls.speaker); route(controls.speaker) },
                     onHold = { controls = controls.copy(held = !controls.held) },
                 )
+                LaunchedEffect(answeredAt, controls.speaker) { proximity.set(answeredAt != 0L && !controls.speaker) }
             }
         }
     }
@@ -147,5 +149,6 @@ class FakeCallActivity : ComponentActivity() {
         runCatching { vibrator?.cancel() }
     }
 
-    override fun onDestroy() { stopRinging(); stopVoice(); super.onDestroy() }
+    private var prox: com.gpsn0w.voiddial.ui.Proximity? = null
+    override fun onDestroy() { prox?.set(false); stopRinging(); stopVoice(); super.onDestroy() }
 }

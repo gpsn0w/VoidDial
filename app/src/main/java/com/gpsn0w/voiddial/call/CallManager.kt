@@ -62,6 +62,7 @@ object CallManager {
     fun setMuted(m: Boolean) = service?.setMuted(m)
 
     @Suppress("DEPRECATION")
+    fun setRoute(route: Int) = service?.setAudioRoute(route)
     fun setSpeaker(on: Boolean) = service?.setAudioRoute(if (on) CallAudioState.ROUTE_SPEAKER else CallAudioState.ROUTE_WIRED_OR_EARPIECE)
 
     fun toggleRecording() = service?.toggleRecording()

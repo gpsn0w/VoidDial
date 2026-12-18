@@ -52,6 +52,9 @@ data class CallControls(
     val recording: Boolean = false,
     val canRecord: Boolean = true,
     val canHold: Boolean = true,
+    /** A Bluetooth headset is connected: the audio button cycles earpiece → speaker → Bluetooth. */
+    val hasBluetooth: Boolean = false,
+    val bluetooth: Boolean = false,
 )
 
 @Composable
@@ -139,7 +142,11 @@ fun CallScreen(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                             RoundAction(if (controls.muted) VIcons.MicOff else VIcons.Mic, tr("Mute", "Без звук"), onMute, active = controls.muted)
                             RoundAction(VIcons.Dialpad, tr("Keypad", "Клавиатура"), { keypad = true })
-                            RoundAction(VIcons.Speaker, tr("Speaker", "Високоговорител"), onSpeaker, active = controls.speaker)
+                            if (controls.hasBluetooth)
+                                RoundAction(if (controls.bluetooth) VIcons.Bluetooth else VIcons.Speaker,
+                                    when { controls.bluetooth -> "Bluetooth"; controls.speaker -> tr("Speaker", "Високоговорител"); else -> tr("Earpiece", "Слушалка") },
+                                    onSpeaker, active = controls.speaker || controls.bluetooth)
+                            else RoundAction(VIcons.Speaker, tr("Speaker", "Високоговорител"), onSpeaker, active = controls.speaker)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                             RoundAction(VIcons.Pause, if (controls.held) tr("Resume", "Продължи") else tr("Hold", "Задръж"), onHold, active = controls.held, enabled = controls.canHold)

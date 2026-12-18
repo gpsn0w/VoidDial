@@ -28,6 +28,7 @@ import com.gpsn0w.voiddial.ui.harden
 import kotlinx.coroutines.delay
 
 class InCallActivity : ComponentActivity() {
+    private var prox: com.gpsn0w.voiddial.ui.Proximity? = null
     private val names = HashMap<String, Pair<String?, Boolean>>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -35,6 +36,7 @@ class InCallActivity : ComponentActivity() {
         enableEdgeToEdge(androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         harden()
         val vault = Vault(this)
+        val proximity = com.gpsn0w.voiddial.ui.Proximity(this).also { prox = it }
         setContent {
             VoidTheme {
                 val calls by CallManager.calls.collectAsState()
@@ -68,7 +70,14 @@ class InCallActivity : ComponentActivity() {
                     recording = recording,
                     canRecord = cur?.state == Call.STATE_ACTIVE,
                     canHold = cur?.state == Call.STATE_ACTIVE || cur?.state == Call.STATE_HOLDING,
+                    hasBluetooth = (audio?.supportedRouteMask ?: 0) and CallAudioState.ROUTE_BLUETOOTH != 0,
+                    bluetooth = audio?.route == CallAudioState.ROUTE_BLUETOOTH,
                 )
+                // Screen off at the ear: only for a live call on the earpiece (not ringing, not speaker,
+                // headset or Bluetooth, and not while the assistant is talking through the speaker).
+                val atEar = cur != null && cur.state in setOf(Call.STATE_DIALING, Call.STATE_CONNECTING, Call.STATE_ACTIVE, Call.STATE_HOLDING) &&
+                    audio?.route == CallAudioState.ROUTE_EARPIECE && !screening && !voicePanel
+                LaunchedEffect(atEar) { proximity.set(atEar) }
                 val title = name ?: number.ifBlank { tr("Unknown", "Неизвестен") }
                 if ((screening || voicePanel) && cur?.state == Call.STATE_ACTIVE) {
                     AssistScreen(
@@ -89,7 +98,14 @@ class InCallActivity : ComponentActivity() {
                     onAnswer = { cur?.let { CallManager.answer(it.call) } },
                     onDecline = { cur?.let { CallManager.hangup(it.call) } ?: finishAndRemoveTask() },
                     onMute = { CallManager.setMuted(!controls.muted) },
-                    onSpeaker = { CallManager.setSpeaker(!controls.speaker) },
+                    onSpeaker = {
+                        if (!controls.hasBluetooth) CallManager.setSpeaker(!controls.speaker)
+                        else CallManager.setRoute(when {
+                            controls.bluetooth -> CallAudioState.ROUTE_WIRED_OR_EARPIECE
+                            controls.speaker -> CallAudioState.ROUTE_BLUETOOTH
+                            else -> CallAudioState.ROUTE_SPEAKER
+                        })
+                    },
                     onHold = { cur?.let { CallManager.hold(it.call, !controls.held) } },
                     onRecord = { CallManager.toggleRecording() },
                     onDtmf = { ch -> cur?.let { CallManager.dtmf(it.call, ch) } },
@@ -117,4 +133,6 @@ class InCallActivity : ComponentActivity() {
         }.getOrNull()
         return sys to false
     }
+
+    override fun onDestroy() { prox?.set(false); super.onDestroy() }
 }
