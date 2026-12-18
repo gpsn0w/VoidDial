@@ -1,5 +1,7 @@
 package com.gpsn0w.voiddial.ui
 
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
 import com.gpsn0w.voiddial.core.tr
 import android.content.Intent
 import android.net.Uri
@@ -119,6 +121,8 @@ fun LockScreen(vault: Vault) {
     fun passcodeFocus() { runCatching { focus.requestFocus() }; keyboard?.show() }
     val bioOn = remember { vault.hasBiometric() && com.gpsn0w.voiddial.core.Biometric.available(ctx) }
 
+    val windowInfo = androidx.compose.ui.platform.LocalWindowInfo.current
+    var retried by remember { mutableStateOf(false) }
     fun fingerprint() {
         val act = ctx as? android.app.Activity ?: return
         val iv = vault.biometricIv() ?: return
@@ -126,7 +130,13 @@ fun LockScreen(vault: Vault) {
         when (val init = com.gpsn0w.voiddial.core.Biometric.decryptCipher(iv, weakMode)) {
             is com.gpsn0w.voiddial.core.Biometric.Init.Ok ->
                 com.gpsn0w.voiddial.core.Biometric.prompt(act, tr("Unlock VoidDial", "Отключи VoidDial"), tr("Use passcode", "С парола"), init.cipher, weakMode) { c ->
-                    if (c == null || !vault.unlockBiometric(c)) passcodeFocus()
+                    if (c != null && vault.unlockBiometric(c)) return@prompt
+                    // Android refuses a prompt from a window that isn't in front yet ("Caller is not
+                    // foreground"); that comes back as an error, not a cancel — try once more.
+                    if (c == null && com.gpsn0w.voiddial.core.Biometric.lastError != null && !retried) {
+                        retried = true
+                        scope.launch { delay(600); fingerprint() }
+                    } else passcodeFocus()
                 }
             else -> {
                 vault.disableBiometric()
@@ -137,7 +147,13 @@ fun LockScreen(vault: Vault) {
         }
     }
     // Fingerprint first; the passcode keyboard only comes up if it is skipped or not recognised.
-    LaunchedEffect(Unit) { if (bioOn) fingerprint() else passcodeFocus() }
+    // Wait until our window really has focus: earlier, both the prompt and the keyboard are refused.
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { windowInfo.isWindowFocused }.first { it }
+        delay(250)
+        com.gpsn0w.voiddial.core.Biometric.lastError = null
+        if (bioOn) fingerprint() else passcodeFocus()
+    }
 
     fun submit() {
         if (pass.isEmpty() || busy) return

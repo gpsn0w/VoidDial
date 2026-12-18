@@ -64,7 +64,9 @@ object Decoy {
             repeat(r.nextInt(1, 5)) {
                 val c = weighted.random(r)
                 val hour = r.nextInt(8, 22); val min = r.nextInt(60)
-                val t = dayIdx * day + (hour - 2) * 3_600_000L + min * 60_000L // ~local time (EET)
+                // local wall-clock time of that day (handles summer time and any time zone)
+                val off = java.util.TimeZone.getDefault().getOffset(dayIdx * day)
+                val t = dayIdx * day - off + hour * 3_600_000L + min * 60_000L
                 if (t > now - 60_000) return@repeat
                 val kind = when (r.nextInt(10)) { in 0..3 -> LogKind.OUTGOING; in 4..7 -> LogKind.INCOMING; else -> LogKind.MISSED }
                 val dur = if (kind == LogKind.MISSED) 0L else r.nextLong(12, 600)

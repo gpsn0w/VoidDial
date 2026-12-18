@@ -134,6 +134,7 @@ class VoidInCallService : InCallService() {
         }
         CallManager.refresh(calls)
         if (calls.isEmpty()) {
+            VoiceAssistant.restoreVolume()
             RecorderService.stop(this)
             Notifications.clearCall(this)
         }

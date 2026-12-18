@@ -104,7 +104,9 @@ object VoiceAssistant {
             mp.setAudioAttributes(AudioAttributes.Builder().setUsage(usage)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             if (inCall && !fakeCallAudio) appCtx?.getSystemService(android.media.AudioManager::class.java)?.let { am ->
-                // Full volume: the microphone has to pick it up clearly.
+                // Full volume: the microphone has to pick it up clearly. Remember the user's level
+                // (alarm volume!) and put it back when the call ends — see restoreVolume().
+                if (stream !in savedVolume) savedVolume[stream] = am.getStreamVolume(stream)
                 runCatching { am.setStreamVolume(stream, am.getStreamMaxVolume(stream), 0) }
             }
             mp.setDataSource(f.path); mp.prepare()
@@ -166,6 +168,15 @@ object VoiceAssistant {
         _speaking.value = true
         queue.addLast(text)
         if (_ready.value) pump()
+    }
+
+    private val savedVolume = HashMap<Int, Int>()
+
+    /** Puts every stream we raised back to where the user had it. */
+    fun restoreVolume() {
+        val am = appCtx?.getSystemService(android.media.AudioManager::class.java) ?: return
+        savedVolume.forEach { (s, v) -> runCatching { am.setStreamVolume(s, v, 0) } }
+        savedVolume.clear()
     }
 
     fun stopSpeaking() {
@@ -245,6 +256,7 @@ object VoiceAssistant {
 
     /** Clears per-call state and returns what the caller said (for the encrypted log). */
     fun endCall(): String {
+        restoreVolume()
         stopListening(); stopSpeaking()
         val callerText = _transcript.value.filter { it.fromCaller }.joinToString(" / ") { it.text }
         _transcript.value = emptyList()

@@ -116,6 +116,7 @@ object Biometric {
 
     /** Shows the system fingerprint dialog bound to [cipher]; the cipher is usable only on success. */
     fun prompt(activity: Activity, title: String, negative: String, cipher: Cipher, weakMode: Boolean = false, maxFails: Int = 3, onResult: (Cipher?) -> Unit) {
+        lastError = null
         val cancel = CancellationSignal()
         var fails = 0
         var done = false
