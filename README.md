@@ -1,6 +1,6 @@
 # VoidDial
 
-Private, hardened dialer for Android 10+. No INTERNET permission, no accounts, no cloud. English and Bulgarian UI.
+Private, hardened dialer for Android 10+. No accounts, no cloud; the internet is used only to download the offline call translator once. English and Bulgarian UI.
 
 ## Install
 Download `VoidDial-x.y.z.apk` from [Releases](https://github.com/gpsn0w/VoidDial/releases), install it, then set VoidDial as the default phone app (and as the caller ID & spam app for blocking).

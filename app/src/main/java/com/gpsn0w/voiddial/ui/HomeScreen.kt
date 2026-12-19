@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -78,7 +80,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private enum class Tab(private val en: String, private val bgLabel: String, val icon: ImageVector) {
-    KEYPAD("Keypad", "Набор", VIcons.Dialpad), RECENTS("Recents", "Последни", VIcons.History),
+    FAVORITES("Favourites", "Любими", Icons.Filled.Star), KEYPAD("Keypad", "Набор", VIcons.Dialpad),
     CONTACTS("Contacts", "Контакти", VIcons.Contacts), VAULT("Vault", "Сейф", VIcons.Shield),
     TOOLS("Tools", "Средства", VIcons.Timer);
     val label: String get() = tr(en, bgLabel)
@@ -87,14 +89,15 @@ private enum class Tab(private val en: String, private val bgLabel: String, val 
 @Composable
 fun HomeScreen(vault: Vault, decoy: Boolean, pendingNumber: MutableState<String?>) {
     val ctx = LocalContext.current
-    var tab by remember { mutableStateOf(Tab.KEYPAD) }
+    // Opens on the tab picked in Settings (favourites by default), like the stock phone app.
+    var tab by remember { mutableStateOf(listOf(Tab.FAVORITES, Tab.KEYPAD, Tab.FAVORITES, Tab.CONTACTS).getOrElse(Prefs(ctx).startTab) { Tab.FAVORITES }) }
     var settings by remember { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
     var number by remember { mutableStateOf("") }
 
     LaunchedEffect(pendingNumber.value) {
         pendingNumber.value?.let {
-            if (it == RECENTS) { if (!com.gpsn0w.voiddial.core.Session.emergency.value) tab = Tab.RECENTS } else { number = it; tab = Tab.KEYPAD }
+            if (it == RECENTS) { if (!com.gpsn0w.voiddial.core.Session.emergency.value) tab = Tab.FAVORITES } else { number = it; tab = Tab.KEYPAD }
             pendingNumber.value = null
         }
     }
@@ -146,7 +149,7 @@ fun HomeScreen(vault: Vault, decoy: Boolean, pendingNumber: MutableState<String?
     LaunchedEffect(emergency) { if (emergency) tab = Tab.KEYPAD }
     val tabs = when {
         emergency -> listOf(Tab.KEYPAD)
-        decoy -> listOf(Tab.KEYPAD, Tab.RECENTS, Tab.CONTACTS)
+        decoy -> listOf(Tab.FAVORITES, Tab.KEYPAD, Tab.CONTACTS)
         else -> Tab.entries
     }
     Scaffold(
@@ -204,8 +207,8 @@ fun HomeScreen(vault: Vault, decoy: Boolean, pendingNumber: MutableState<String?
                 }
             }
             when (tab) {
+                Tab.FAVORITES -> RecentsTab(vault, decoy, refresh, onPick = { pendingNumber.value = it }, nav = nav)
                 Tab.KEYPAD -> KeypadTab(vault, decoy, number, refresh, nav, emergency) { number = it }
-                Tab.RECENTS -> RecentsTab(vault, decoy, refresh) { pendingNumber.value = it }
                 Tab.CONTACTS -> ContactsTab(vault, decoy, refresh, onPick = { pendingNumber.value = it }, nav = nav) { refresh++ }
                 Tab.VAULT -> VaultTab(vault)
                 Tab.TOOLS -> ToolsTab(vault)
@@ -313,8 +316,10 @@ private fun KeypadTab(vault: Vault, decoy: Boolean, number: String, refresh: Int
 private data class RecentRow(val number: String, val name: String?, val kind: LogKind, val time: Long, val duration: Long, val private: Boolean, val sysId: Long?)
 
 @Composable
-private fun RecentsTab(vault: Vault, decoy: Boolean, refresh: Int, onPick: (String) -> Unit) {
+/** Favourites on top (when [nav] is given), then the whole call history, newest first. */
+private fun RecentsTab(vault: Vault, decoy: Boolean, refresh: Int, onPick: (String) -> Unit, nav: ((ContactNav) -> Unit)? = null) {
     val ctx = LocalContext.current
+    val favs = if (nav != null) loadFavorites(vault, decoy, refresh) else emptyList()
     var bump by remember { mutableIntStateOf(0) }
     // Looking at the call log counts as seeing the missed calls (like the stock dialer).
     LaunchedEffect(Unit) { com.gpsn0w.voiddial.call.CallActionReceiver.clearMissed(ctx) }
@@ -338,8 +343,13 @@ private fun RecentsTab(vault: Vault, decoy: Boolean, refresh: Int, onPick: (Stri
     val list = rows
     when {
         list == null -> Unit
-        list.isEmpty() -> EmptyState(VIcons.History, tr("No recent calls", "Няма скорошни обаждания"), tr("Your call history will appear here.", "Историята на обажданията ще се появи тук."))
+        list.isEmpty() && (nav == null || decoy) -> EmptyState(VIcons.History, tr("No recent calls", "Няма скорошни обаждания"), tr("Your call history will appear here.", "Историята на обажданията ще се появи тук."))
         else -> LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
+            if (nav != null) favoritesHeader(favs, decoy, nav) { Phone.call(ctx, it) }
+            if (list.isEmpty()) item {
+                Text(tr("No recent calls yet.", "Още няма обаждания."), style = MaterialTheme.typography.bodyMedium, color = VD.Muted,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+            }
             items(list, key = { "${it.time}-${it.number}-${it.sysId}" }) { r ->
                 // Decoy numbers are made up: never dial them directly, just put them on the keypad.
                 CallRow(r, onClick = { if (decoy) onPick(r.number) else Phone.call(ctx, r.number) }, onLong = { if (!decoy && r.sysId != null) confirm = r })
@@ -390,6 +400,50 @@ private fun CallRow(r: RecentRow, onClick: () -> Unit, onLong: () -> Unit) {
         }
         Icon(VIcons.Call, tr("Call", "Обаждане"), tint = VD.Accent, modifier = Modifier.size(20.dp))
     }
+}
+
+// ---------------------------------------------------------------------------------- favourites
+/** Starred contacts, most called first, shown above the call history. */
+@Composable
+private fun loadFavorites(vault: Vault, decoy: Boolean, refresh: Int): List<PhoneContact> {
+    val ctx = LocalContext.current
+    val favs by produceState(emptyList<PhoneContact>(), refresh, decoy) {
+        value = if (decoy) emptyList() else withContext(Dispatchers.IO) {
+            val count = CallLogTools.read(ctx, 500).filter { CallLogTools.kindOf(it.type) == LogKind.OUTGOING }
+                .groupingBy { Crypto.normalize(it.number) }.eachCount()
+            ContactsStore.all(ctx).filter { it.starred }
+                .sortedWith(compareByDescending<PhoneContact> { c -> c.numbers.sumOf { count[Crypto.normalize(it.number)] ?: 0 } }.thenBy { it.name.lowercase() })
+        }
+    }
+    return favs
+}
+
+private fun LazyListScope.favoritesHeader(favs: List<PhoneContact>, decoy: Boolean, nav: (ContactNav) -> Unit, call: (String) -> Unit) {
+    if (decoy) return
+    item { SectionLabel(tr("Favourites", "Любими")) }
+    if (favs.isEmpty()) item {
+        Text(tr("Star contacts to pin them here (Contacts → open → ☆).", "Отбележи контакти със звезда, за да са тук най-отгоре (Контакти → отвори → ☆)."),
+            style = MaterialTheme.typography.bodyMedium, color = VD.Muted, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+    }
+    items(favs.chunked(3), key = { "fr" + it.first().id }) { row ->
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+            row.forEach { c ->
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
+                        .combinedClickable(onClick = { call(c.first) }, onLongClick = { nav(ContactNav.Detail(c.id)) })
+                        .padding(vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Avatar(c.name, size = 72.dp)
+                    Spacer(Modifier.height(8.dp))
+                    Text(c.name, style = MaterialTheme.typography.titleSmall, color = VD.Text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 6.dp))
+                }
+            }
+            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+    item { SectionLabel(tr("Recents", "Последни")) }
 }
 
 // ------------------------------------------------------------------------------------ contacts

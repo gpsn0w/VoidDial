@@ -44,6 +44,12 @@ class RecorderService : Service() {
             .onFailure { stopSelf(); return START_NOT_STICKY }
         if (recorder == null) {
             val r = Recorder(this)
+            r.onBlocked = {
+                recorder?.stop(keep = false); recorder = null
+                android.widget.Toast.makeText(this, tr("Android blocks call recording on this phone — nothing was recorded.",
+                    "Android блокира записа на разговори на този телефон — нищо не е записано."), android.widget.Toast.LENGTH_LONG).show()
+                finish()
+            }
             if (r.start(intent?.getStringExtra(EXTRA_NUMBER) ?: "")) {
                 recorder = r; CallManager.setRecording(true)
             } else { finish() }

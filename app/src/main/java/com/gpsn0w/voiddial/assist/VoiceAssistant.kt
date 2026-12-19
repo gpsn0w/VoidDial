@@ -126,7 +126,15 @@ object VoiceAssistant {
         }, 250)
     }
 
-    fun locale(): Locale = if (Lang.bg) Locale.forLanguageTag("bg-BG") else Locale.US
+    /** Set while the call translator speaks another language. */
+    @Volatile var localeOverride: Locale? = null
+    fun locale(): Locale = localeOverride ?: if (Lang.bg) Locale.forLanguageTag("bg-BG") else Locale.US
+
+    /** Speaks [text] in [lang] (the call translator), then goes back to the app language. */
+    fun speakIn(ctx: Context, text: String, lang: Locale, then: (() -> Unit)? = null) {
+        localeOverride = lang
+        speak(ctx, text, then = { localeOverride = null; if (_ready.value) applyVoice(ctx); then?.invoke() }, log = false)
+    }
 
     fun voices(): List<Voice> = runCatching {
         val lang = locale().language

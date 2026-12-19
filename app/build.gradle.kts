@@ -19,8 +19,10 @@ android {
     applicationId = "com.gpsn0w.voiddial"
     minSdk = 29
     targetSdk = 36
-    versionCode = 24
-    versionName = "0.10.1"
+    versionCode = 25
+    versionName = "0.11.0"
+    // Phones only: ML Kit's translator is a 16 MB native library per ABI; x86 builds would add 35 MB.
+    ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
   }
 
   // Google Play: `./gradlew bundleRelease -Pplay` signs the AAB with the upload key kept outside the
@@ -38,9 +40,14 @@ android {
     release {
       isMinifyEnabled = true
       isShrinkResources = true
-      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro", "proguard-keep.pro")
       signingConfig = if (project.hasProperty("play") && uploadProps.isNotEmpty()) signingConfigs.getByName("upload")
         else signingConfigs.getByName("debug")
+    }
+    // `./gradlew assembleDebug -Pr8`: a debug build shrunk like release, to test R8 with the adb probe.
+    if (project.hasProperty("r8")) debug {
+      isMinifyEnabled = true
+      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-keep.pro") // keeps logs, unlike release
     }
   }
   compileOptions {
@@ -55,6 +62,7 @@ android {
 dependencies {
   implementation(platform("androidx.compose:compose-bom:2024.09.00"))
   implementation("androidx.core:core-ktx:1.18.0")
+  implementation("com.google.mlkit:translate:17.0.3")
   implementation("androidx.activity:activity-compose:1.10.1")
   implementation("androidx.compose.ui:ui")
   implementation("androidx.compose.material3:material3")

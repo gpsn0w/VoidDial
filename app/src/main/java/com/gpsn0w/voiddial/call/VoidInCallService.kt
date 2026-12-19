@@ -148,7 +148,7 @@ class VoidInCallService : InCallService() {
                 autoRecordDone += c
                 val p = Prefs(this)
                 val want = p.autoRecord == 2 || (p.autoRecord == 1 && Vault(this).isVaultNumber(number))
-                if (want && !CallManager.recording.value) RecorderService.start(this, number)
+                if (want && !p.recBlocked && !CallManager.recording.value) RecorderService.start(this, number)
             }
         }
     }
@@ -159,6 +159,7 @@ class VoidInCallService : InCallService() {
         val number = CallManager.number(call)
         val since = started.remove(call) ?: System.currentTimeMillis()
         greeted.remove(call)
+        if (calls.isEmpty()) com.gpsn0w.voiddial.assist.LiveTranslate.stop()
         if (screened.remove(call) || CallManager.screening.value || VoiceAssistant.transcript.value.isNotEmpty()) {
             val heard = VoiceAssistant.endCall()
             if (CallManager.screening.value || heard.isNotEmpty()) {

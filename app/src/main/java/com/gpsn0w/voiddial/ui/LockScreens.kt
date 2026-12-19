@@ -328,7 +328,7 @@ fun SetupScreen(vault: Vault, onDone: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.height(48.dp))
-        BrandHeader(tr("Private calls, encrypted on your device.\nNo internet permission. No accounts. No cloud.", "Лични обаждания, криптирани на устройството ти.\nБез достъп до интернет. Без акаунти. Без облак."))
+        BrandHeader(tr("Private calls, encrypted on your device.\nNo accounts. No cloud.", "Лични обаждания, криптирани на устройството ти.\nБез акаунти. Без облак."))
         Spacer(Modifier.height(28.dp))
         Feature(Icons.Filled.Lock, tr("Passcode on every open", "Парола при всяко отваряне"), tr("Recordings, private contacts and history stay encrypted until you unlock.", "Записите, личните контакти и историята остават криптирани, докато не отключиш."))
         Feature(VIcons.Block, tr("Fake decoy", "Фалшива примамка"), tr("A wrong passcode opens a believable phone with fake contacts and calls. Nothing is ever deleted.", "Грешна парола отваря правдоподобен телефон с фалшиви контакти и обаждания. Нищо не се изтрива."))

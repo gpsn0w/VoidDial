@@ -134,6 +134,12 @@ class InCallActivity : ComponentActivity() {
                     onMerge = if (canMerge) {
                         { if (second!!.call in cur!!.call.conferenceableCalls) cur.call.conference(second.call) else cur.call.mergeConference() }
                     } else null,
+                    onTranslate = {
+                        if (com.gpsn0w.voiddial.assist.LiveTranslate.active.value) com.gpsn0w.voiddial.assist.LiveTranslate.stop()
+                        else com.gpsn0w.voiddial.assist.LiveTranslate.start(this@InCallActivity)?.let {
+                            android.widget.Toast.makeText(this@InCallActivity, it, android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    },
                     onVoice = {
                         VoiceAssistant.init(this@InCallActivity)
                         if (!controls.speaker) CallManager.setSpeaker(true)

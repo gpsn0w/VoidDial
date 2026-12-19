@@ -25,6 +25,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Debug builds only: log what this phone can do for call translation (started from adb).
+        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 && intent?.getBooleanExtra("vdprobe", false) == true)
+            com.gpsn0w.voiddial.assist.TranslateProbe.run(this, download = intent?.getBooleanExtra("vdmldl", false) == true)
         enableEdgeToEdge(androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         harden()
         handle(intent)
@@ -50,6 +53,9 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
 
     private fun handle(i: Intent?) {
+        // Debug builds only: "--es vdsay <text>" types into the call translator (adb can't type Cyrillic).
+        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+            i?.getStringExtra("vdsay")?.let { com.gpsn0w.voiddial.assist.LiveTranslate.sayTyped(it); return }
         if (i?.action == com.gpsn0w.voiddial.call.Notifications.ACTION_SHOW_RECENTS) {
             com.gpsn0w.voiddial.call.CallActionReceiver.clearMissed(this); pendingNumber.value = RECENTS; return
         }

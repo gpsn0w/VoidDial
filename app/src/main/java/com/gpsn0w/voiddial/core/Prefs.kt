@@ -12,6 +12,10 @@ class Prefs(ctx: Context) {
     /** 0 = off, 1 = vault contacts only, 2 = every call — removes calls from system log, keeps them encrypted */
     var ghostLog by IntPref("ghost_log", 1)
     var speakerFallback by BoolPref("speaker_fallback", true)
+    /** Android silenced the microphone during the last call recording (stock Android 10+ blocks it). */
+    var recBlocked by BoolPref("rec_blocked", false)
+    /** Tab VoidDial opens on: 0 = favourites & recents, 1 = keypad, 3 = contacts (2 = old recents tab, same as 0) */
+    var startTab by IntPref("start_tab", 0)
     /** Days after which entries are deleted from the system call log (0 = never) */
     var purgeDays by IntPref("purge_days", 0)
     var blockHidden by BoolPref("block_hidden", false)
@@ -34,6 +38,10 @@ class Prefs(ctx: Context) {
     var fakeVoiceText by StrPref("fake_voice_text", "")
     var fakeVoiceFile by StrPref("fake_voice_file", "")
     var ttsVoice by StrPref("tts_voice", "")
+    /** Live call translation: the caller's language (BCP-47, e.g. "en-US"). Yours is the app language. */
+    var translateTheirs by StrPref("tr_theirs", "en-US")
+    /** Allow the phone's standard speech service when a language has no on-device model (it may use the network). */
+    var translateCloudAsr by BoolPref("tr_cloud_asr", false)
     /** User's own quick phrases, one per line (empty = built-in set). */
     var phrases by StrPref("phrases", "")
     var wordFilter by BoolPref("word_filter", true)

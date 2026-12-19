@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -80,7 +81,10 @@ fun CallScreen(
     other: String? = null,
     onSwap: (() -> Unit)? = null,
     onMerge: (() -> Unit)? = null,
+    /** Live translation on / off (null hides the button). */
+    onTranslate: (() -> Unit)? = null,
 ) {
+    val translating by com.gpsn0w.voiddial.assist.LiveTranslate.active.collectAsState()
     var keypad by remember { mutableStateOf(false) }
     var replying by remember { mutableStateOf(false) }
     var dtmf by remember { mutableStateOf("") }
@@ -118,7 +122,11 @@ fun CallScreen(
                     onMerge?.let { TextButton(onClick = it) { Text(tr("Merge", "Обедини")) } }
                 }
             }
-            if (!keypad) {
+            if (!keypad && translating && !ringing) {
+                Spacer(Modifier.height(12.dp))
+                Text(title, style = MaterialTheme.typography.titleLarge, color = VD.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(status, style = MaterialTheme.typography.bodyMedium, color = VD.Muted)
+            } else if (!keypad) {
                 Spacer(Modifier.height(if (other != null) 24.dp else 48.dp))
                 PulsingAvatar(title, isPrivate, ringing)
                 Spacer(Modifier.height(24.dp))
@@ -139,7 +147,8 @@ fun CallScreen(
                 Text(dtmf.ifEmpty { " " }, fontSize = 32.sp, color = VD.Text, maxLines = 1)
             }
 
-            Spacer(Modifier.weight(1f))
+            if (translating && !ringing && !keypad) TranslatePanel(Modifier.weight(1f).padding(vertical = 12.dp))
+            else Spacer(Modifier.weight(1f))
 
             if (ringing) {
                 if (onReply != null) {
@@ -185,6 +194,7 @@ fun CallScreen(
                                 active = controls.recording, enabled = controls.canRecord
                             )
                             if (onVoice != null) RoundAction(VIcons.Voice, tr("Voice", "Глас"), onVoice, enabled = controls.canRecord)
+                            if (onTranslate != null) RoundAction(VIcons.Translate, tr("Translate", "Превод"), onTranslate, active = translating)
                         }
                     }
                 }
@@ -192,6 +202,132 @@ fun CallScreen(
                 RoundAction(VIcons.CallEnd, null, onDecline, bg = VD.Red, size = 72.dp, description = tr("End call", "Затвори"))
                 Spacer(Modifier.height(32.dp))
             }
+        }
+    }
+}
+
+/** Asks once how to download VoidDial's built-in translator languages: over Wi-Fi or mobile data too. */
+@Composable
+fun LanguagePackDialog(onDismiss: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val mine = com.gpsn0w.voiddial.assist.LiveTranslate.mine().language
+    val theirs = com.gpsn0w.voiddial.assist.LiveTranslate.theirs(ctx).language
+    val n = com.gpsn0w.voiddial.assist.LiveTranslate::name
+    fun go(wifiOnly: Boolean) {
+        onDismiss()
+        android.widget.Toast.makeText(ctx, if (wifiOnly) tr("Downloads as soon as you're on Wi-Fi.", "Ще се изтегли, щом си на Wi-Fi.")
+            else tr("Downloading…", "Изтегля се…"), android.widget.Toast.LENGTH_SHORT).show()
+        com.gpsn0w.voiddial.assist.MlTranslator.download(listOf(theirs, mine), wifiOnly) { ok ->
+            android.widget.Toast.makeText(ctx, if (ok) tr("Translator ready ✓", "Преводачът е готов ✓")
+                else tr("Download failed — check the internet and try again.", "Не се изтегли — провери интернета и опитай пак."), android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss, containerColor = VD.Surface,
+        icon = { Icon(VIcons.Translate, null, tint = VD.Accent) },
+        title = { Text(tr("Download the translator?", "Да изтегля ли преводача?")) },
+        text = {
+            Column {
+                Text(tr("VoidDial downloads ${n(theirs)} and ${n(mine)} from Google once (about 30 MB each). After that it translates on the phone without internet; calls are never sent anywhere.",
+                    "VoidDial изтегля веднъж от Google ${n(theirs)} и ${n(mine)} (около 30 MB на език). След това превежда на телефона без интернет, а разговорите не се пращат никъде."),
+                    color = VD.Muted)
+                Spacer(Modifier.height(16.dp))
+                PackChoice(tr("Over Wi-Fi", "През Wi-Fi"),
+                    tr("Free. Starts as soon as you're on Wi-Fi.", "Безплатно. Започва, щом си на Wi-Fi.")) { go(true) }
+                Spacer(Modifier.height(10.dp))
+                PackChoice(tr("Now, mobile data too", "Сега, и с мобилни данни"),
+                    tr("Right away, about 60 MB of data.", "Веднага, около 60 MB данни.")) { go(false) }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Not now", "Не сега"), color = VD.Muted) } },
+    )
+}
+
+@Composable
+private fun PackChoice(title: String, body: String, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(VD.Accent.copy(alpha = 0.12f)).clickable(onClick = onClick).padding(14.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, color = VD.Accent)
+        Text(body, style = MaterialTheme.typography.bodySmall, color = VD.Muted)
+    }
+}
+
+@Composable
+private fun TranslatePanel(modifier: Modifier) {
+    val subs by com.gpsn0w.voiddial.assist.LiveTranslate.subs.collectAsState()
+    val partial by com.gpsn0w.voiddial.assist.LiveTranslate.partial.collectAsState()
+    val status by com.gpsn0w.voiddial.assist.LiveTranslate.status.collectAsState()
+    val talking by com.gpsn0w.voiddial.assist.LiveTranslate.talking.collectAsState()
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    androidx.compose.runtime.LaunchedEffect(subs.size, partial) { if (subs.isNotEmpty()) list.animateScrollToItem(subs.size) }
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(VD.Surface.copy(alpha = 0.6f)).padding(14.dp)) {
+        androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (subs.isEmpty()) item {
+                Text(tr("What the caller says appears here, translated. Type (or press Speak) in your language — the phone says it in theirs.",
+                    "Тук се появява преведено каквото казва отсрещният. Напиши (или натисни „Говори“) на твоя език — телефонът ще го изговори на неговия."),
+                    style = MaterialTheme.typography.bodyMedium, color = VD.Muted)
+            }
+            items(subs.size) { i ->
+                val s = subs[i]
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = if (s.mine) Alignment.End else Alignment.Start) {
+                    Text(s.translated ?: "…", style = MaterialTheme.typography.titleMedium,
+                        color = if (s.mine) VD.Accent else VD.Text, textAlign = if (s.mine) TextAlign.End else TextAlign.Start)
+                    Text(s.original, style = MaterialTheme.typography.bodySmall, color = VD.Muted, textAlign = if (s.mine) TextAlign.End else TextAlign.Start)
+                }
+            }
+            item { if (partial.isNotBlank()) Text(partial, style = MaterialTheme.typography.bodyMedium, color = VD.Muted.copy(alpha = 0.7f)) else Spacer(Modifier.height(1.dp)) }
+        }
+        if (status.isNotBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(status.removePrefix("! "), style = MaterialTheme.typography.bodySmall, color = if (status.startsWith("!")) VD.Red else VD.Muted)
+        }
+        val needsPack by com.gpsn0w.voiddial.assist.LiveTranslate.needsPack.collectAsState()
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        var askPack by remember { mutableStateOf(false) }
+        androidx.compose.runtime.LaunchedEffect(needsPack) { if (needsPack) askPack = true }
+        androidx.compose.runtime.LaunchedEffect(needsPack) {
+            while (needsPack) { kotlinx.coroutines.delay(2000); com.gpsn0w.voiddial.assist.LiveTranslate.recheckPack() }
+        }
+        if (askPack) LanguagePackDialog(onDismiss = { askPack = false })
+        if (needsPack) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(VD.Accent.copy(alpha = 0.15f))
+                    .clickable { askPack = true }.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(VIcons.Translate, null, tint = VD.Accent, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(8.dp))
+                Text(tr("Translator not downloaded — tap to download it once", "Преводачът не е изтеглен — натисни, за да се изтегли веднъж"),
+                    style = MaterialTheme.typography.bodyMedium, color = VD.Accent)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        var typed by remember { mutableStateOf("") }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.OutlinedTextField(
+                typed, { typed = it }, Modifier.weight(1f), singleLine = true,
+                placeholder = { Text(tr("Type in your language…", "Напиши на български…"), color = VD.Muted) },
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Send),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSend = {
+                    com.gpsn0w.voiddial.assist.LiveTranslate.sayTyped(typed); typed = ""
+                }),
+                shape = RoundedCornerShape(50)
+            )
+            androidx.compose.material3.IconButton(onClick = { com.gpsn0w.voiddial.assist.LiveTranslate.sayTyped(typed); typed = "" }, enabled = typed.isNotBlank()) {
+                Icon(VIcons.Send, tr("Translate and say", "Преведи и изговори"), tint = if (typed.isNotBlank()) VD.Accent else VD.Muted)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(if (talking) VD.Accent else VD.Green)
+                .clickable { com.gpsn0w.voiddial.assist.LiveTranslate.toggleTalk() }.padding(vertical = 14.dp),
+            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(VIcons.Mic, null, tint = if (talking) VD.Bg else Color.White, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.size(8.dp))
+            Text(if (talking) tr("Done — say it", "Готово — изговори го") else tr("Speak", "Говори"),
+                style = MaterialTheme.typography.titleMedium, color = if (talking) VD.Bg else Color.White)
         }
     }
 }

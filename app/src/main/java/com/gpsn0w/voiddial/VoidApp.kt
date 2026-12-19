@@ -16,6 +16,7 @@ class VoidApp : Application() {
         super.onCreate()
         com.gpsn0w.voiddial.core.Lang.init(this)
         Notifications.ensure(this)
+        com.gpsn0w.voiddial.assist.MlTranslator.refresh() // which translator languages are on the phone
         // Leftover plaintext from a crash mid-call never survives a restart.
         if (CallManager.calls.value.isEmpty()) Vault(this).clearPlaybackCache(includeRecordingTemp = true)
 

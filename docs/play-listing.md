@@ -2,7 +2,7 @@
 
 **App name:** VoidDial — Private Dialer
 
-**Short description (80):** Private phone app: encrypted vault, decoy passcode, fingerprint, no internet.
+**Short description (80):** Private phone app: encrypted vault, decoy passcode, fingerprint, offline.
 
 **Full description:**
 VoidDial is a phone app built for privacy. It works as your normal dialer (calls, contacts, recents, missed calls) and adds an encrypted private space that only you can open.
@@ -15,7 +15,7 @@ VoidDial is a phone app built for privacy. It works as your normal dialer (calls
 • Fake incoming call — the caller can speak your text or play an audio file
 • Voice assistant that answers unknown numbers for you
 • Block hidden and unknown callers
-• No internet permission, no accounts, no ads, no tracking
+• No accounts, no ads, no tracking; internet only to download the offline translator once
 • Open source (GPL-3.0)
 
 **Category:** Communication · **Contact email:** (your support email) · **Privacy policy:** https://github.com/gpsn0w/VoidDial/blob/main/PRIVACY.md

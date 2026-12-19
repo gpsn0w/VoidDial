@@ -104,6 +104,10 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
                 CardTitle(VIcons.Record, tr("Call recording", "Запис на разговори"), tr("Sealed with your vault's public key, unreadable while locked.", "Запечатани с публичния ключ на сейфа — нечетими, докато е заключено."))
                 Spacer(Modifier.height(8.dp))
                 ChoiceRow(tr("Auto-record", "Автоматичен запис"), listOf(0 to tr("Off", "Изключено"), 1 to tr("Private contacts", "Лични контакти"), 2 to tr("All calls", "Всички обаждания")), autoRecord) { autoRecord = it; p.autoRecord = it }
+                if (p.recBlocked) Text(
+                    tr("Android blocked recording during your last call: stock Android 10+ only lets the phone's own system dialer record calls. Auto-record stays off until a recording works.",
+                        "Android блокира записа при последния разговор: на Android 10+ само системният dialer на производителя може да записва разговори. Автоматичният запис е спрян, докато запис не проработи."),
+                    style = MaterialTheme.typography.bodySmall, color = VD.Red, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
                 ToggleRow(tr("Speaker fallback", "Резервен високоговорител"), tr("If the phone blocks call audio, turn on speaker so both sides are captured", "Ако телефонът блокира звука на разговора, включва високоговорителя, за да се запишат и двете страни"), speakerFallback) { speakerFallback = it; p.speakerFallback = it }
             }
             Card {
@@ -165,6 +169,39 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
                 )
             }
             Card {
+                CardTitle(VIcons.Translate, tr("Call translation", "Превод на разговори"),
+                    tr("During a call press Translate: the caller's words appear in your language, and what you say is spoken in theirs. Translated on the phone.",
+                        "По време на разговор натисни „Превод“: думите на отсрещния се появяват на твоя език, а каквото кажеш ти, телефонът го изговаря на неговия. Превежда се на самия телефон."))
+                Spacer(Modifier.height(8.dp))
+                val langs = com.gpsn0w.voiddial.assist.LiveTranslate.languages
+                var theirs by remember { mutableStateOf(langs.indexOf(p.translateTheirs).coerceAtLeast(0)) }
+                ChoiceRow(tr("Caller's language", "Език на отсрещния"),
+                    langs.mapIndexed { i, l -> i to java.util.Locale.forLanguageTag(l).getDisplayLanguage(com.gpsn0w.voiddial.assist.LiveTranslate.mine()).replaceFirstChar { it.uppercase() } },
+                    theirs) { theirs = it; p.translateTheirs = langs[it] }
+                var pack by remember { mutableStateOf(com.gpsn0w.voiddial.assist.LiveTranslate.packState(ctx)) }
+                var askPack by remember { mutableStateOf(false) }
+                // Live status while Settings is open: not downloaded → downloading → ready.
+                androidx.compose.runtime.LaunchedEffect(theirs) {
+                    while (true) {
+                        com.gpsn0w.voiddial.assist.MlTranslator.refresh()
+                        pack = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.gpsn0w.voiddial.assist.LiveTranslate.packState(ctx) }
+                        kotlinx.coroutines.delay(2000)
+                    }
+                }
+                SettingRow(tr("Translator", "Преводач"), when (pack) {
+                    com.gpsn0w.voiddial.assist.CallTranslator.State.READY -> tr("Downloaded ✓ — translates on the phone, offline", "Изтеглен ✓ — превежда на телефона, без интернет")
+                    com.gpsn0w.voiddial.assist.CallTranslator.State.DOWNLOADING -> if (com.gpsn0w.voiddial.assist.MlTranslator.waitingForWifi) tr("Downloading — waiting for Wi-Fi…", "Изтегля се — чака Wi-Fi…") else tr("Downloading…", "Изтегля се…")
+                    com.gpsn0w.voiddial.assist.CallTranslator.State.DOWNLOAD -> tr("Not downloaded — tap to download (Wi-Fi or mobile data)", "Не е изтеглен — натисни, за да се изтегли (Wi-Fi или мобилни данни)")
+                    com.gpsn0w.voiddial.assist.CallTranslator.State.MISSING -> tr("This language pair can't be translated", "Тази двойка езици не може да се превежда")
+                }) { if (pack == com.gpsn0w.voiddial.assist.CallTranslator.State.DOWNLOAD) askPack = true }
+                if (askPack) LanguagePackDialog(onDismiss = { askPack = false })
+                var cloudAsr by remember { mutableStateOf(p.translateCloudAsr) }
+                ToggleRow(tr("Standard speech service if needed", "Стандартно разпознаване при нужда"),
+                    tr("Only when a language has no offline model on this phone. The phone's speech service may then use the internet.",
+                        "Само ако за езика няма офлайн модел на телефона. Тогава услугата за говор на телефона може да ползва интернет."),
+                    cloudAsr) { cloudAsr = it; p.translateCloudAsr = it }
+            }
+            Card {
                 CardTitle(Icons.Filled.Lock, tr("Lock", "Заключване"))
                 Spacer(Modifier.height(8.dp))
                 ToggleRow(tr("Lock protection", "Защита със заключване"),
@@ -209,8 +246,8 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
             Card {
                 val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: "?" }
                 CardTitle(VIcons.Update, tr("Updates", "Обновления"),
-                    tr("VoidDial has no internet permission, so it never checks by itself. Updates come from GitHub.",
-                        "VoidDial няма достъп до интернет и никога не проверява сам. Обновленията идват от GitHub."))
+                    tr("VoidDial never checks by itself. Updates come from GitHub.",
+                        "VoidDial никога не проверява сам. Обновленията идват от GitHub."))
                 Spacer(Modifier.height(8.dp))
                 SettingRow(tr("Installed version", "Инсталирана версия"), version) {}
                 SettingRow(tr("Automatic updates (Obtainium)", "Автоматични обновления (Obtainium)"),
@@ -231,11 +268,15 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
                 ChoiceRow(tr("Language", "Език"), listOf(0 to tr("Phone default", "Като телефона"), 1 to "English", 2 to "Български"), language) {
                     language = it; p.language = it; Lang.apply(it)
                 }
+                var startTab by remember { mutableStateOf(p.startTab) }
+                ChoiceRow(tr("Opens on", "Отваря се на"), listOf(0 to tr("Favourites & recents", "Любими и последни"), 1 to tr("Keypad", "Набор"), 3 to tr("Contacts", "Контакти")), if (startTab == 2) 0 else startTab) {
+                    startTab = it; p.startTab = it
+                }
                 SettingRow(tr("Default phone app", "Основно приложение за обаждания"), if (Phone.isDefaultDialer(ctx)) "VoidDial" else tr("Not set", "Не е избрано")) { onRole(RoleManager.ROLE_DIALER) }
                 SettingRow(tr("Caller ID & spam app", "Приложение за ID на обаждащия се и спам"), if (Phone.isScreener(ctx)) "VoidDial" else tr("Not set", "Не е избрано")) { onRole(RoleManager.ROLE_CALL_SCREENING) }
             }
             Text(
-                "VoidDial ${BuildConfig.VERSION_NAME} · " + tr("no internet permission · no analytics", "без достъп до интернет · без анализи") + "\n" + tr("Made by gpsn0w & Claude", "Създадено от gpsn0w & Claude"),
+                "VoidDial ${BuildConfig.VERSION_NAME} · " + tr("no accounts · no analytics", "без акаунти · без анализи") + "\n" + tr("Made by gpsn0w & Claude", "Създадено от gpsn0w & Claude"),
                 style = MaterialTheme.typography.labelMedium, color = VD.Muted,
                 modifier = Modifier.fillMaxWidth().padding(24.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
