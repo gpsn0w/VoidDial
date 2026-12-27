@@ -9,9 +9,9 @@ import com.gpsn0w.voiddial.core.Vault
 import java.io.File
 
 /**
- * Call recorder. Uses the true two-way VOICE_CALL source only where the phone really allows it
- * (CAPTURE_AUDIO_OUTPUT), otherwise the microphone. On the fallback it can switch on the speaker so
- * the far end is captured acoustically — the only no-root option on stock Android 10+.
+ * Call recorder. Tries the true two-way VOICE_CALL source first and keeps it when the phone really
+ * feeds sound (system dialers, ROMs that allow the default dialer). Otherwise the microphone, with the
+ * speaker on so the far end is heard; if Android silences that too, the user is told.
  * The plaintext temp file lives in the private cache only for the duration of the call, then it
  * is sealed into the vault and overwritten.
  */
@@ -29,18 +29,24 @@ class Recorder(private val ctx: Context) {
 
     val active get() = mr != null
 
-    @Suppress("DEPRECATION")
+    /**
+     * VOICE_CALL (both sides, straight from the call) first: stock Android feeds it silence to normal apps,
+     * but some phones/ROMs let the default dialer have it. If it turns out silent, the microphone takes over.
+     * VOICE_COMMUNICATION is skipped: its echo cancellation erases the caller coming from the speaker.
+     */
+    private val sources = intArrayOf(MediaRecorder.AudioSource.VOICE_CALL, MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.VOICE_RECOGNITION)
+
     fun start(number: String): Boolean {
         if (mr != null) return true
         this.number = number
-        val f = File(ctx.cacheDir, "rec-${System.nanoTime()}.m4a")
-        // VOICE_CALL only gives sound to apps holding CAPTURE_AUDIO_OUTPUT (system/ROM apps). On a stock
-        // phone it opens fine but records pure silence, so it is used only when really allowed.
-        // VOICE_COMMUNICATION is skipped: its echo cancellation erases the caller coming from the speaker.
-        val canCall = ctx.checkSelfPermission("android.permission.CAPTURE_AUDIO_OUTPUT") == android.content.pm.PackageManager.PERMISSION_GRANTED
-        val sources = if (canCall) intArrayOf(MediaRecorder.AudioSource.VOICE_CALL, MediaRecorder.AudioSource.MIC)
-            else intArrayOf(MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.VOICE_RECOGNITION)
-        for (src in sources) {
+        return startFrom(0)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun startFrom(first: Int): Boolean {
+        for (idx in first until sources.size) {
+            val src = sources[idx]
+            val f = File(ctx.cacheDir, "rec-${System.nanoTime()}.m4a")
             val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(ctx) else MediaRecorder()
             try {
                 r.setAudioSource(src)
@@ -51,13 +57,17 @@ class Recorder(private val ctx: Context) {
                 r.setOutputFile(f.absolutePath)
                 r.prepare()
                 r.start()
+                runCatching { r.maxAmplitude } // resets the peak counter
                 mr = r; tmp = f; usedSource = src; start = System.currentTimeMillis()
-                if (src != MediaRecorder.AudioSource.VOICE_CALL && Prefs(ctx).speakerFallback) {
-                    val am = ctx.getSystemService(AudioManager::class.java)
-                    prevSpeaker = am.isSpeakerphoneOn
-                    if (!prevSpeaker) { CallManager.setSpeaker(true); forcedSpeaker = true }
+                if (src == MediaRecorder.AudioSource.VOICE_CALL) watchCallSource(r, idx)
+                else {
+                    if (Prefs(ctx).speakerFallback) {
+                        val am = ctx.getSystemService(AudioManager::class.java)
+                        prevSpeaker = am.isSpeakerphoneOn
+                        if (!prevSpeaker) { CallManager.setSpeaker(true); forcedSpeaker = true }
+                    }
+                    watchSilence(r)
                 }
-                watchSilence(r)
                 return true
             } catch (_: Exception) {
                 runCatching { r.reset(); r.release() }
@@ -65,6 +75,22 @@ class Recorder(private val ctx: Context) {
             }
         }
         return false
+    }
+
+    /** VOICE_CALL opened: keep it only if Android really feeds sound (not silenced, not pure zeros). */
+    private fun watchCallSource(r: MediaRecorder, idx: Int) {
+        main.postDelayed({
+            if (mr !== r) return@postDelayed
+            val silenced = Build.VERSION.SDK_INT >= 29 &&
+                runCatching { r.activeRecordingConfiguration?.isClientSilenced }.getOrNull() == true
+            val amp = runCatching { r.maxAmplitude }.getOrDefault(0)
+            if (!silenced && amp > 0) { Prefs(ctx).recBlocked = false; return@postDelayed }
+            // Silent: throw this attempt away and record from the microphone instead.
+            mr = null
+            runCatching { r.stop() }; runCatching { r.release() }
+            tmp?.delete(); tmp = null
+            if (!startFrom(idx + 1)) onBlocked?.invoke()
+        }, 2000)
     }
 
     /** Android does not fail the recording, it just feeds zeros: ask it whether this client is silenced. */
