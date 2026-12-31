@@ -149,6 +149,9 @@ class VoidInCallService : InCallService() {
                 val p = Prefs(this)
                 val want = p.autoRecord == 2 || (p.autoRecord == 1 && Vault(this).isVaultNumber(number))
                 if (want && !p.recBlocked && !CallManager.recording.value) RecorderService.start(this, number)
+                // Text record of every call, if chosen (not while the assistant screens the call).
+                if (p.transcribeAuto && c !in screened && !CallManager.screening.value && !com.gpsn0w.voiddial.assist.Transcriber.active.value)
+                    main.postDelayed({ if (c.state == Call.STATE_ACTIVE) com.gpsn0w.voiddial.assist.Transcriber.start(this, number) }, 800)
             }
         }
     }
@@ -160,6 +163,8 @@ class VoidInCallService : InCallService() {
         val since = started.remove(call) ?: System.currentTimeMillis()
         greeted.remove(call)
         if (calls.isEmpty()) com.gpsn0w.voiddial.assist.LiveTranslate.stop()
+        if (calls.isEmpty() && com.gpsn0w.voiddial.assist.Transcriber.stop())
+            android.widget.Toast.makeText(this, com.gpsn0w.voiddial.core.tr("Call text saved in the Vault", "Текстът на разговора е запазен в Сейфа"), android.widget.Toast.LENGTH_SHORT).show()
         if (screened.remove(call) || CallManager.screening.value || VoiceAssistant.transcript.value.isNotEmpty()) {
             val heard = VoiceAssistant.endCall()
             if (CallManager.screening.value || heard.isNotEmpty()) {

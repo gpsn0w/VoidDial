@@ -25,6 +25,9 @@ data class PrivateLogEntry(val kind: LogKind, val number: String, val time: Long
     }
 }
 
+data class TranscriptInfo(val id: String, val number: String, val time: Long, val durationSec: Long, val spoken: String, val target: String,
+                          val lines: List<com.gpsn0w.voiddial.assist.Transcriber.Line>)
+
 data class RecordingInfo(val id: String, val number: String, val time: Long, val durationSec: Long, val bytes: Long) {
     fun json() = JSONObject().put("id", id).put("n", number).put("t", time).put("d", durationSec).put("b", bytes)
     companion object {

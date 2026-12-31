@@ -2,6 +2,14 @@
 
 package com.gpsn0w.voiddial.ui
 
+import androidx.compose.material3.OutlinedButton
+
+import androidx.compose.material3.Button
+
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+
+import androidx.compose.ui.graphics.asImageBitmap
+
 import com.gpsn0w.voiddial.core.tr
 import android.media.MediaPlayer
 import android.widget.Toast
@@ -132,6 +140,8 @@ private fun Recordings(vault: Vault) {
     val scope = rememberCoroutineScope()
     var bump by remember { mutableIntStateOf(0) }
     val list by produceState<List<RecordingInfo>?>(null, bump) { value = withContext(Dispatchers.IO) { vault.recordings() } }
+    val texts by produceState(emptyList<com.gpsn0w.voiddial.core.TranscriptInfo>(), bump) { value = withContext(Dispatchers.IO) { vault.transcripts() } }
+    var reading by remember { mutableStateOf<com.gpsn0w.voiddial.core.TranscriptInfo?>(null) }
     val names by produceState(emptyMap<String, String>()) {
         value = withContext(Dispatchers.IO) { vault.contacts().associate { Crypto.normalize(it.number) to it.name } }
     }
@@ -155,8 +165,26 @@ private fun Recordings(vault: Vault) {
     }
 
     val l = list ?: return
-    if (l.isEmpty()) { EmptyState(VIcons.Record, tr("No recordings", "Няма записи"), tr("Recordings are sealed with your vault key the moment a call ends.", "Записът се криптира веднага щом разговорът приключи.")); return }
+    reading?.let { t -> TranscriptView(t, names[Crypto.normalize(t.number)] ?: t.number.ifBlank { tr("Unknown", "Неизвестен") },
+        onClose = { reading = null }, onDelete = { vault.deleteTranscript(t.id); reading = null; bump++ }); return }
+    if (l.isEmpty() && texts.isEmpty()) { EmptyState(VIcons.Record, tr("No recordings", "Няма записи"), tr("Recordings and call texts are sealed with your vault key the moment a call ends.", "Записите и текстовете на разговорите се криптират веднага щом разговорът приключи.")); return }
     LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
+        items(texts, key = { "t" + it.id }) { t ->
+            Card {
+                Row(Modifier.fillMaxWidth().clickable { reading = t }, verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(VD.Surface2), contentAlignment = Alignment.Center) {
+                        Icon(VIcons.Sms, null, tint = VD.Accent, modifier = Modifier.size(20.dp))
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(names[Crypto.normalize(t.number)] ?: t.number.ifBlank { tr("Unknown", "Неизвестен") }, style = MaterialTheme.typography.titleMedium,
+                            color = VD.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(tr("Text", "Текст") + " · ${fmtFull(t.time)} · ${fmtDuration(t.durationSec)}", style = MaterialTheme.typography.bodyMedium, color = VD.Muted)
+                        t.lines.firstOrNull()?.let { Text(it.text, style = MaterialTheme.typography.bodyMedium, color = VD.Text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                }
+            }
+        }
         items(l, key = { it.id }) { r ->
             val isPlaying = playing == r.id
             Card {
@@ -209,6 +237,7 @@ private fun LogList(vault: Vault, kinds: Set<LogKind>, icon: ImageVector, emptyT
     val ctx = LocalContext.current
     var bump by remember { mutableIntStateOf(0) }
     var clearing by remember { mutableStateOf(false) }
+    var bigShot by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     val list by produceState<List<PrivateLogEntry>?>(null, bump) { value = withContext(Dispatchers.IO) { vault.log().filter { it.kind in kinds } } }
     val names by produceState(emptyMap<String, String>()) {
         value = withContext(Dispatchers.IO) { vault.contacts().associate { Crypto.normalize(it.number) to it.name } }
@@ -231,7 +260,11 @@ private fun LogList(vault: Vault, kinds: Set<LogKind>, icon: ImageVector, emptyT
                 LogKind.INTRUSION -> Triple(Icons.Filled.Warning, VD.Amber, when (e.note) {
                     "imei" -> tr("*#06# dialed in decoy — shown zeros", "Набрано *#06# в примамката — показани нули")
                     "imei-locked" -> tr("*#06# dialed while locked — shown zeros", "Набрано *#06# при заключен — показани нули")
-                    else -> tr("Wrong passcode — decoy shown", "Грешна парола — показана е примамката")
+                    else -> if (e.note.startsWith("code")) {
+                        val code = e.note.substringAfter(':')
+                        if (e.note.startsWith("code-locked")) tr("$code dialed while locked — blocked", "Набрано $code при заключен — спряно")
+                        else tr("$code dialed in decoy — blocked", "Набрано $code в примамката — спряно")
+                    } else tr("Wrong passcode — decoy shown", "Грешна парола — показана е примамката")
                 })
                 LogKind.WIPE_ARMED -> Triple(Icons.Filled.Warning, VD.Amber, e.note)
                 LogKind.SCREENED -> Triple(VIcons.Voice, VD.Accent, tr("Screened by assistant", "Отговорено от асистента"))
@@ -243,7 +276,7 @@ private fun LogList(vault: Vault, kinds: Set<LogKind>, icon: ImageVector, emptyT
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    val title = if (e.kind == LogKind.INTRUSION) (if (e.note.startsWith("imei")) tr("Someone tried to see the IMEI", "Опит да се види IMEI") else tr("Unlock attempt", "Опит за отключване")) else names[Crypto.normalize(e.number)] ?: remember(e.number) { Phone.contactName(ctx, e.number) } ?: e.number.ifBlank { tr("Hidden number", "Скрит номер") }
+                    val title = if (e.kind == LogKind.INTRUSION) (if (e.note.startsWith("imei")) tr("Someone tried to see the IMEI", "Опит да се види IMEI") else if (e.note.startsWith("code")) tr("Service code tried", "Опит с таен код") else tr("Unlock attempt", "Опит за отключване")) else names[Crypto.normalize(e.number)] ?: remember(e.number) { Phone.contactName(ctx, e.number) } ?: e.number.ifBlank { tr("Hidden number", "Скрит номер") }
                     Text(title, style = MaterialTheme.typography.titleMedium, color = VD.Text)
                     Text(buildString {
                         append(label); append(" · "); append(fmtFull(e.time))
@@ -252,15 +285,35 @@ private fun LogList(vault: Vault, kinds: Set<LogKind>, icon: ImageVector, emptyT
                     if ((e.kind == LogKind.SCREENED || e.kind == LogKind.NOTE) && e.note.isNotBlank())
                         Text("“" + e.note + "”", style = MaterialTheme.typography.bodyMedium, color = VD.Text, modifier = Modifier.padding(top = 4.dp))
                 }
+                if (e.kind == LogKind.INTRUSION && (e.note == "fake" || e.note.startsWith("attempt"))) {
+                    val shot by produceState<android.graphics.Bitmap?>(null, e.time) {
+                        value = withContext(Dispatchers.IO) { com.gpsn0w.voiddial.core.Intruder.near(ctx, e.time)?.let { com.gpsn0w.voiddial.core.Intruder.open(ctx, it) } }
+                    }
+                    shot?.let { b ->
+                        androidx.compose.foundation.Image(b.asImageBitmap(), tr("Photo", "Снимка"),
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).clickable { bigShot = b })
+                    }
+                }
             }
         }
     }
     if (clearing) AlertDialog(
         onDismissRequest = { clearing = false }, containerColor = VD.Surface,
         title = { Text(tr("Clear these entries?", "Да се изчистят ли тези записи?")) }, text = { Text(tr("They will be permanently shredded from the vault.", "Ще бъдат безвъзвратно унищожени от сейфа.")) },
-        confirmButton = { TextButton(onClick = { vault.rewriteLog { it.kind !in kinds }; clearing = false; bump++ }) { Text(tr("Clear", "Изчисти"), color = VD.Red) } },
+        confirmButton = { TextButton(onClick = {
+            vault.rewriteLog { it.kind !in kinds }
+            if (LogKind.INTRUSION in kinds) com.gpsn0w.voiddial.core.Intruder.deleteAll(ctx)
+            clearing = false; bump++
+        }) { Text(tr("Clear", "Изчисти"), color = VD.Red) } },
         dismissButton = { TextButton(onClick = { clearing = false }) { Text(tr("Cancel", "Отказ")) } }
     )
+    bigShot?.let { b ->
+        androidx.compose.ui.window.Dialog(onDismissRequest = { bigShot = null }) {
+            androidx.compose.foundation.Image(b.asImageBitmap(), tr("Photo", "Снимка"),
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { bigShot = null })
+        }
+    }
 }
 
 // ------------------------------------------------------------------------------------ tools
@@ -413,4 +466,61 @@ private fun reasonText(note: String) = when (note) {
     "prefix" -> tr("prefix", "начало на номер")
     "unknown caller" -> tr("unknown caller", "непознат")
     else -> note
+}
+
+
+/** One call's text: read it, save it as a .txt file, share it or shred it. */
+@Composable
+private fun TranscriptView(t: com.gpsn0w.voiddial.core.TranscriptInfo, name: String, onClose: () -> Unit, onDelete: () -> Unit) {
+    val ctx = LocalContext.current
+    val tx = com.gpsn0w.voiddial.assist.Transcriber
+    val text = remember(t.id) { tx.asText(name, t.time, t.durationSec, t.spoken, t.target, t.lines) }
+    var confirm by remember { mutableStateOf(false) }
+    // The user picks where the file goes (Files, Drive…); VoidDial needs no storage permission.
+    val save = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) runCatching { ctx.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) } }
+            .onSuccess { android.widget.Toast.makeText(ctx, tr("Saved", "Запазено"), android.widget.Toast.LENGTH_SHORT).show() }
+            .onFailure { android.widget.Toast.makeText(ctx, tr("Couldn't save", "Не можа да се запази"), android.widget.Toast.LENGTH_SHORT).show() }
+    }
+    androidx.activity.compose.BackHandler(onBack = onClose)
+    val hh = remember { java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()) }
+    Column(Modifier.fillMaxSize().background(VD.Bg)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back", "Назад"), tint = VD.Text) }
+            Column(Modifier.weight(1f)) {
+                Text(name, style = MaterialTheme.typography.titleMedium, color = VD.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(fmtFull(t.time) + " · " + com.gpsn0w.voiddial.assist.LiveTranslate.name(t.spoken) +
+                    (if (t.target.isNotEmpty()) " → " + com.gpsn0w.voiddial.assist.LiveTranslate.name(t.target) else ""),
+                    style = MaterialTheme.typography.bodySmall, color = VD.Muted)
+            }
+            IconButton(onClick = { confirm = true }) { Icon(Icons.Filled.Delete, tr("Delete", "Изтрий"), tint = VD.Muted) }
+        }
+        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp)) {
+            items(t.lines.size) { i ->
+                val l = t.lines[i]
+                Column(Modifier.padding(vertical = 6.dp)) {
+                    Text(hh.format(java.util.Date(l.time)), style = MaterialTheme.typography.labelSmall, color = VD.Muted)
+                    Text(l.text, style = MaterialTheme.typography.bodyLarge, color = VD.Text)
+                    l.translated?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = VD.Accent) }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = {
+                val f = java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm", java.util.Locale.US).format(java.util.Date(t.time))
+                save.launch("VoidDial_$f.txt")
+            }, modifier = Modifier.weight(1f)) { Text(tr("Save .txt", "Запази .txt")) }
+            OutlinedButton(onClick = {
+                runCatching { ctx.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND)
+                    .setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, text), null)) }
+            }, modifier = Modifier.weight(1f)) { Text(tr("Share", "Сподели")) }
+        }
+    }
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false }, containerColor = VD.Surface,
+        title = { Text(tr("Shred this text?", "Да се унищожи ли текстът?")) },
+        text = { Text(tr("It is overwritten and deleted. This cannot be undone.", "Презаписва се и се изтрива. Това е необратимо.")) },
+        confirmButton = { TextButton(onClick = { confirm = false; onDelete() }) { Text(tr("Shred", "Унищожи"), color = VD.Red) } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text(tr("Cancel", "Отказ")) } }
+    )
 }

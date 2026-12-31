@@ -299,3 +299,24 @@ fun CallNoteScreen(who: String, onSave: (String) -> Unit, onSkip: () -> Unit) {
     }
 }
 
+
+
+/** On/off for the intruder photo; turning it on asks for the camera once. */
+@Composable
+fun IntruderPhotoRow() {
+    val ctx = LocalContext.current
+    val p = remember { com.gpsn0w.voiddial.core.Prefs(ctx) }
+    var on by remember { mutableStateOf(p.intruderPhoto && com.gpsn0w.voiddial.core.Intruder.allowed(ctx)) }
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok ->
+        on = ok; p.intruderPhoto = ok
+        if (!ok) android.widget.Toast.makeText(ctx, tr("Without the camera there is no photo", "Без камерата няма снимка"), android.widget.Toast.LENGTH_SHORT).show()
+    }
+    ToggleRow(tr("Photo of the intruder", "Снимка на натрапника"),
+        tr("When someone enters the fake PIN or a wrong one, the front camera takes one photo. Encrypted, you see it in Vault → Security. Android shows its green camera dot for a moment.",
+            "Ако някой въведе фалшивия или грешен ПИН, предната камера прави една снимка. Криптирана е, виждаш я в Сейф → Сигурност. Android показва за миг зелената точка за камера."),
+        on) { want ->
+        if (!want) { on = false; p.intruderPhoto = false }
+        else if (com.gpsn0w.voiddial.core.Intruder.allowed(ctx)) { on = true; p.intruderPhoto = true }
+        else ask.launch(android.Manifest.permission.CAMERA)
+    }
+}

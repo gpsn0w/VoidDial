@@ -161,6 +161,14 @@ class InCallActivity : ComponentActivity() {
                             android.widget.Toast.makeText(this@InCallActivity, it, android.widget.Toast.LENGTH_LONG).show()
                         }
                     },
+                    onTranscribe = {
+                        val t = com.gpsn0w.voiddial.assist.Transcriber
+                        if (t.active.value) {
+                            if (t.stop()) android.widget.Toast.makeText(this@InCallActivity, tr("Call text saved in the Vault", "Текстът е запазен в Сейфа"), android.widget.Toast.LENGTH_SHORT).show()
+                        } else t.start(this@InCallActivity, number)?.let {
+                            android.widget.Toast.makeText(this@InCallActivity, it, android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    },
                     onVoice = {
                         VoiceAssistant.init(this@InCallActivity)
                         if (!controls.speaker) CallManager.setSpeaker(true)

@@ -216,12 +216,15 @@ fun SetupWizard(vault: Vault) {
                     listOf(0 to tr("Right away", "Веднага"), 30 to tr("30 seconds", "30 секунди"), 60 to tr("1 minute", "1 минута"), 300 to tr("5 minutes", "5 минути")).forEach { (v, l) ->
                         Option(l, if (v == 30) tr("Recommended", "Препоръчително") else null, sec == v) { sec = v; p.autoLockSec = v }
                     }
+                    Spacer(Modifier.height(14.dp))
+                    Text(tr("Optional:", "По желание:"), style = MaterialTheme.typography.labelLarge, color = VD.Muted, modifier = Modifier.fillMaxWidth())
+                    IntruderPhotoRow()
                 }
                 Step.COMFORT -> {
                     var notes by remember { mutableStateOf(p.callNotes) }
                     var remind by remember { mutableIntStateOf(p.remindMin) }
                     StepHead(VIcons.History, tr("Handy extras", "Удобства"),
-                        tr("Both are off unless you turn them on.", "И двете са изключени, ако не ги включиш."), Tag.OPTIONAL)
+                        tr("All are off unless you turn them on.", "Всичко е изключено, ако не го включиш."), Tag.OPTIONAL)
                     Option(tr("Note after a call", "Бележка след разговор"),
                         tr("When a call ends you can write a line or two. Kept encrypted, shown under the call in Recents.",
                             "Като свърши разговорът, можеш да напишеш ред-два. Пази се криптирана и се вижда под обаждането в „Последни“."),
@@ -232,6 +235,12 @@ fun SetupWizard(vault: Vault) {
                     listOf(0 to tr("No", "Не"), 15 to tr("After 15 minutes", "След 15 минути"), 60 to tr("After 1 hour", "След 1 час"), 180 to tr("After 3 hours", "След 3 часа")).forEach { (v, l) ->
                         Option(l, null, remind == v) { remind = v; p.remindMin = v }
                     }
+                    var txt by remember { mutableStateOf(p.transcribeAuto) }
+                    Spacer(Modifier.height(14.dp))
+                    Option(tr("Write every call down as text", "Записвай всеки разговор като текст"),
+                        tr("Turns the speaker on during calls. Encrypted in the Vault, can be saved as .txt and translated (Settings). Off: a “Text” button in the call.",
+                            "Включва високоговорителя по време на разговор. Пази се криптирано в Сейфа, може да се запази като .txt и да се превежда (Настройки). Изключено: бутон „Текст“ в разговора."),
+                        txt, check = true) { txt = !txt; p.transcribeAuto = txt }
                     Text(tr("The missed-call notification gets a “Remind me” button. Nothing happens unless you tap it.",
                         "Известието за пропуснато обаждане получава бутон „Напомни ми“. Нищо не става, ако не го натиснеш."),
                         style = MaterialTheme.typography.bodySmall, color = VD.Muted, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
@@ -243,6 +252,8 @@ fun SetupWizard(vault: Vault) {
                         Summary(tr("PIN", "ПИН"), true) {}
                         if (Biometric.available(ctx)) Summary(tr("Fingerprint", "Отпечатък"), vault.hasBiometric()) { go(Step.FINGER) }
                         Summary(tr("Fake PIN", "Фалшив ПИН"), vault.hasWipePassword()) { go(Step.FAKE) }
+                        Summary(tr("Call as text", "Разговорът като текст"), p.transcribeAuto) { go(Step.COMFORT) }
+                        Summary(tr("Photo of the intruder", "Снимка на натрапника"), p.intruderPhoto && com.gpsn0w.voiddial.core.Intruder.allowed(ctx)) { go(Step.LOCK) }
                         Summary(tr("VoidDial takes the calls", "VoidDial приема обажданията"), Phone.isDefaultDialer(ctx)) { go(Step.DIALER) }
                         Summary(tr("Permissions", "Разрешения"), Phone.runtimePerms.all { Phone.has(ctx, it) }) { go(Step.PERMS) }
                         Summary(tr("Assistant for strangers", "Асистент за непознати"), p.screenMode != 0) { go(Step.UNKNOWN) }

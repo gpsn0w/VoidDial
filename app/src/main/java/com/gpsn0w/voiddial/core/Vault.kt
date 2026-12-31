@@ -101,11 +101,15 @@ class Vault(private val ctx: Context) {
         // The fake one isn't counted as an intrusion attempt, but it is noted for the owner.
         val stored = meta.optString("whash")
         if (stored.isNotEmpty() && MessageDigest.isEqual(unb64(stored), fakeTag)) {
-            appendLog(PrivateLogEntry(LogKind.INTRUSION, "", System.currentTimeMillis(), note = "fake"))
+            val t = System.currentTimeMillis()
+            appendLog(PrivateLogEntry(LogKind.INTRUSION, "", t, note = "fake"))
+            Intruder.snap(ctx, t)
         } else {
             val f = prefs.failed + 1
             prefs.failed = f
-            appendLog(PrivateLogEntry(LogKind.INTRUSION, "", System.currentTimeMillis(), note = "attempt $f"))
+            val t = System.currentTimeMillis()
+            appendLog(PrivateLogEntry(LogKind.INTRUSION, "", t, note = "attempt $f"))
+            Intruder.snap(ctx, t)
         }
         Session.enterDecoy()
         return Mode.DECOY
@@ -351,6 +355,30 @@ class Vault(private val ctx: Context) {
         val out = File(ctx.cacheDir, "play-$id.m4a")
         return runCatching { Crypto.openFile(k, File(recDir, "$id.vdr"), out); out }.getOrNull()
     }
+
+    private val txDir get() = File(dir, "tx").apply { mkdirs() }
+
+    /** Seals a call's text record with the public key (works while locked). */
+    fun saveTranscript(number: String, time: Long, durationSec: Long, spoken: String, target: String, lines: JSONArray) {
+        val pub = publicKey() ?: return
+        val id = UUID.randomUUID().toString()
+        val o = JSONObject().put("id", id).put("n", number).put("t", time).put("d", durationSec).put("s", spoken).put("to", target).put("l", lines)
+        File(txDir, "$id.vdt").writeBytes(Crypto.seal(pub, o.toString().toByteArray()))
+    }
+
+    fun transcripts(): List<TranscriptInfo> {
+        val k = Session.privateKey ?: return emptyList()
+        return txDir.listFiles { f -> f.name.endsWith(".vdt") }.orEmpty().mapNotNull { f ->
+            runCatching {
+                val o = JSONObject(String(Crypto.open(k, f.readBytes())))
+                val a = o.getJSONArray("l")
+                TranscriptInfo(o.getString("id"), o.optString("n"), o.optLong("t"), o.optLong("d"), o.optString("s"), o.optString("to"),
+                    (0 until a.length()).map { com.gpsn0w.voiddial.assist.Transcriber.Line.from(a.getJSONObject(it)) })
+            }.getOrNull()
+        }.sortedByDescending { it.time }
+    }
+
+    fun deleteTranscript(id: String) = Crypto.shred(File(txDir, "$id.vdt"))
 
     fun deleteRecording(id: String) {
         Crypto.shred(File(recDir, "$id.vdr")); Crypto.shred(File(recDir, "$id.meta"))

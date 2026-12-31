@@ -254,6 +254,25 @@ private fun KeypadTab(vault: Vault, decoy: Boolean, number: String, refresh: Int
         }
     }
     imei?.let { ImeiDialog(it) { imei = null } }
+    // Other service codes: *#*#4636#*#* (secret codes, run as typed) and *#21#-style codes (run on Call).
+    var codeTrap by remember { mutableStateOf(false) }
+    fun trap(code: String) {
+        vault.appendLog(com.gpsn0w.voiddial.core.PrivateLogEntry(LogKind.INTRUSION, "", System.currentTimeMillis(),
+            note = (if (emergency) "code-locked:" else "code:") + code))
+        codeTrap = true
+    }
+    LaunchedEffect(number) {
+        val m = SECRET_CODE.find(number) ?: return@LaunchedEffect
+        onNumber(number.removeSuffix(m.value))
+        if (decoy || emergency) trap(m.value)
+        else runCatching { ctx.getSystemService(android.telephony.TelephonyManager::class.java).sendDialerSpecialCode(m.groupValues[1]) }
+    }
+    if (codeTrap) AlertDialog(
+        // The stock phone's own answer to a code it doesn't support.
+        onDismissRequest = { codeTrap = false }, containerColor = VD.Surface,
+        text = { Text(tr("Connection problem or invalid MMI code.", "Проблем с връзката или невалиден MMI код.")) },
+        confirmButton = { TextButton(onClick = { codeTrap = false }) { Text("OK") } }
+    )
     // Everyone the keypad can find: phone contacts + private ones (real vault) or the fake ones (decoy).
     val people by produceState(emptyList<Pair<PhoneContact, Boolean>>(), decoy, refresh, emergency) {
         value = withContext(Dispatchers.IO) {
@@ -339,7 +358,11 @@ private fun KeypadTab(vault: Vault, decoy: Boolean, number: String, refresh: Int
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxWidth().padding(bottom = 20.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.size(88.dp))
-            RoundAction(VIcons.Call, null, { Phone.call(ctx, number); onNumber("") }, bg = VD.Green, size = 68.dp, enabled = number.isNotEmpty(), description = tr("Call", "Обаждане"))
+            RoundAction(VIcons.Call, null, {
+                // In the decoy (or locked), service codes such as *#21# (forwarding) or *#62# never reach the network.
+                if ((decoy || emergency) && MMI_CODE.matches(number)) trap(number) else Phone.call(ctx, number)
+                onNumber("")
+            }, bg = VD.Green, size = 68.dp, enabled = number.isNotEmpty(), description = tr("Call", "Обаждане"))
             Box(Modifier.size(88.dp), contentAlignment = Alignment.Center) {
                 if (number.isNotEmpty()) {
                     Box(
@@ -676,3 +699,8 @@ private fun ImeiDialog(s: ImeiShown, onClose: () -> Unit) {
         } } else null
     )
 }
+
+/** *#*#4636#*#* and similar: Android's "secret codes", run as soon as they are typed. */
+private val SECRET_CODE = Regex("""\*#\*#(\d+)#\*#\*$""")
+/** Network service codes: *#21#, ##002#, *#62#, *43#, #31#… */
+private val MMI_CODE = Regex("""^[*#]{1,2}[\d*#]*\d[\d*#]*#$""")

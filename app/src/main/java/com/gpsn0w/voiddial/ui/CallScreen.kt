@@ -1,5 +1,7 @@
 package com.gpsn0w.voiddial.ui
 
+import androidx.compose.runtime.LaunchedEffect
+
 import androidx.compose.foundation.clickable
 import com.gpsn0w.voiddial.core.tr
 import androidx.compose.animation.AnimatedVisibility
@@ -83,8 +85,11 @@ fun CallScreen(
     onMerge: (() -> Unit)? = null,
     /** Live translation on / off (null hides the button). */
     onTranslate: (() -> Unit)? = null,
+    /** Text record of the call on / off. */
+    onTranscribe: (() -> Unit)? = null,
 ) {
     val translating by com.gpsn0w.voiddial.assist.LiveTranslate.active.collectAsState()
+    val transcribing by com.gpsn0w.voiddial.assist.Transcriber.active.collectAsState()
     var keypad by remember { mutableStateOf(false) }
     var replying by remember { mutableStateOf(false) }
     var dtmf by remember { mutableStateOf("") }
@@ -122,7 +127,7 @@ fun CallScreen(
                     onMerge?.let { TextButton(onClick = it) { Text(tr("Merge", "Обедини")) } }
                 }
             }
-            if (!keypad && translating && !ringing) {
+            if (!keypad && (translating || transcribing) && !ringing) {
                 Spacer(Modifier.height(12.dp))
                 Text(title, style = MaterialTheme.typography.titleLarge, color = VD.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(status, style = MaterialTheme.typography.bodyMedium, color = VD.Muted)
@@ -148,6 +153,7 @@ fun CallScreen(
             }
 
             if (translating && !ringing && !keypad) TranslatePanel(Modifier.weight(1f).padding(vertical = 12.dp))
+            else if (transcribing && !ringing && !keypad) TranscriptPanel(Modifier.weight(1f).padding(vertical = 12.dp))
             else Spacer(Modifier.weight(1f))
 
             if (ringing) {
@@ -185,6 +191,7 @@ fun CallScreen(
                                     when { controls.bluetooth -> "Bluetooth"; controls.speaker -> tr("Speaker", "Високоговорител"); else -> tr("Earpiece", "Слушалка") },
                                     onSpeaker, active = controls.speaker || controls.bluetooth)
                             else RoundAction(VIcons.Speaker, tr("Speaker", "Високоговорител"), onSpeaker, active = controls.speaker)
+                            if (onTranscribe != null) RoundAction(VIcons.Sms, if (transcribing) tr("Stop", "Спри") else tr("Text", "Текст"), onTranscribe, active = transcribing)
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                             RoundAction(VIcons.Pause, if (controls.held) tr("Resume", "Продължи") else tr("Hold", "Задръж"), onHold, active = controls.held, enabled = controls.canHold)
@@ -385,4 +392,36 @@ private fun ReplyDialog(onDismiss: () -> Unit, onSend: (String) -> Unit) {
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "Отказ")) } }
     )
+}
+
+
+/** Live text of the call while it's being written down. */
+@Composable
+private fun TranscriptPanel(modifier: Modifier) {
+    val lines by com.gpsn0w.voiddial.assist.Transcriber.lines.collectAsState()
+    val partial by com.gpsn0w.voiddial.assist.Transcriber.partial.collectAsState()
+    val status by com.gpsn0w.voiddial.assist.Transcriber.status.collectAsState()
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(lines.size, partial) { if (lines.isNotEmpty()) list.animateScrollToItem(lines.size) }
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(VD.Surface.copy(alpha = 0.8f)).padding(14.dp)) {
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        val cloud by com.gpsn0w.voiddial.assist.Transcriber.needsCloud.collectAsState()
+        Text(status.removePrefix("! "), style = MaterialTheme.typography.labelLarge, color = if (status.startsWith("!")) VD.Amber else VD.Accent)
+        if (cloud) TextButton(onClick = { com.gpsn0w.voiddial.assist.Transcriber.allowCloud(ctx) }) {
+            Text(tr("Use speech recognition over the internet", "Ползвай разпознаване през интернет"))
+        }
+        Spacer(Modifier.height(8.dp))
+        androidx.compose.foundation.lazy.LazyColumn(state = list, modifier = Modifier.weight(1f)) {
+            items(lines.size) { i ->
+                val l = lines[i]
+                Column(Modifier.padding(vertical = 4.dp)) {
+                    Text(l.text, style = MaterialTheme.typography.bodyLarge, color = VD.Text)
+                    l.translated?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = VD.Accent) }
+                }
+            }
+            item { if (partial.isNotBlank()) Text(partial, style = MaterialTheme.typography.bodyLarge, color = VD.Muted) }
+        }
+        Text(tr("Speaker is on so the other side is heard too.", "Високоговорителят е включен, за да се чува и отсрещният."),
+            style = MaterialTheme.typography.bodySmall, color = VD.Muted)
+    }
 }

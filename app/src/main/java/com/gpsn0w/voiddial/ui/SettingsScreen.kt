@@ -132,6 +132,7 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
                 ChoiceRow(tr("Call-back reminder", "Напомняне за пропуснати"), listOf(0 to tr("Off", "Изключено"), 15 to tr("After 15 minutes", "След 15 минути"), 60 to tr("After 1 hour", "След 1 час"), 180 to tr("After 3 hours", "След 3 часа")), remind,
                     hint = tr("Adds “Remind me” to the missed-call notification", "Добавя „Напомни ми“ на известието за пропуснато обаждане")) { remind = it; p.remindMin = it }
             }
+            TranscribeCard()
             Card {
                 CardTitle(VIcons.Record, tr("Call recording", "Запис на разговори"), tr("Sealed with your vault's public key, unreadable while locked.", "Криптирани — никой не може да ги чуе, докато VoidDial е заключен."))
                 Spacer(Modifier.height(8.dp))
@@ -243,6 +244,7 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
                 }
                 // These only mean something while the lock is on.
                 if (lockOn) {
+                IntruderPhotoRow()
                 ChoiceRow(tr("Auto-lock", "Автоматично заключване"), listOf(0 to tr("Immediately", "Веднага"), 30 to tr("After 30 s", "След 30 сек"), 60 to tr("After 1 min", "След 1 мин"), 300 to tr("After 5 min", "След 5 мин")), autoLock) { autoLock = it; p.autoLockSec = it }
                 ToggleRow(tr("Lock when screen turns off", "Заключване при изгасен екран"), null, lockOff) { lockOff = it; p.lockOnScreenOff = it }
                 ToggleRow(tr("Unlock with fingerprint", "Отключване с пръстов отпечатък"),
@@ -485,3 +487,40 @@ private fun ListDialog(title: String, hint: String, current: String, defaults: S
 }
 
 private const val REPO = "https://github.com/gpsn0w/VoidDial"
+
+
+/** Languages people speak in calls (speech recognition needs a region tag). */
+val SPOKEN = listOf("bg-BG", "en-US", "en-GB", "de-DE", "fr-FR", "es-ES", "it-IT", "ru-RU", "uk-UA", "tr-TR", "el-GR", "ro-RO",
+    "sr-RS", "mk-MK", "pl-PL", "cs-CZ", "nl-NL", "pt-PT", "ar-SA", "zh-CN", "ja-JP", "ko-KR", "hi-IN")
+
+/** Every language the on-phone translator knows (about 50). */
+fun translateTargets(): List<String> = runCatching { com.google.mlkit.nl.translate.TranslateLanguage.getAllLanguages().toList() }.getOrDefault(emptyList())
+    .sortedBy { com.gpsn0w.voiddial.assist.LiveTranslate.name(it) }
+
+@Composable
+fun TranscribeCard() {
+    val ctx = LocalContext.current
+    val p = remember { com.gpsn0w.voiddial.core.Prefs(ctx) }
+    var auto by remember { mutableStateOf(p.transcribeAuto) }
+    var spoken by remember { mutableStateOf(com.gpsn0w.voiddial.assist.Transcriber.spoken(ctx)) }
+    var to by remember { mutableStateOf(p.transcribeTo) }
+    val targets = remember { translateTargets() }
+    Card {
+        CardTitle(VIcons.Sms, tr("Call as text", "Разговорът като текст"),
+            tr("Android won't let apps record call sound, but the phone can write down what it hears. Saved encrypted in the Vault; save it as a .txt file from there.",
+                "Android не дава на приложенията да записват звука, но телефонът може да запише като текст какво чува. Пази се криптирано в Сейфа; оттам го запазваш като .txt файл."))
+        Spacer(Modifier.height(8.dp))
+        ToggleRow(tr("On every call", "При всеки разговор"),
+            tr("Starts by itself and turns the speaker on (needed to hear the other side). Off: use the “Text” button in the call.",
+                "Тръгва сам и включва високоговорителя (без него отсрещният не се чува). Изключено: бутон „Текст“ по време на разговор."), auto) { auto = it; p.transcribeAuto = it }
+        ChoiceRow(tr("Language spoken", "Език на разговора"), SPOKEN.mapIndexed { i, l -> i to com.gpsn0w.voiddial.assist.LiveTranslate.name(l).replaceFirstChar { it.uppercase() } },
+            SPOKEN.indexOf(spoken).coerceAtLeast(0)) { spoken = SPOKEN[it]; p.transcribeLang = SPOKEN[it] }
+        ChoiceRow(tr("Translate into", "Преведи на"), listOf(-1 to tr("Don't translate", "Без превод")) +
+            targets.mapIndexed { i, l -> i to com.gpsn0w.voiddial.assist.LiveTranslate.name(l).replaceFirstChar { it.uppercase() } },
+            targets.indexOf(java.util.Locale.forLanguageTag(to).language).let { if (to.isBlank()) -1 else it },
+            hint = tr("The translation model downloads once (about 30 MB).", "Моделът за превод се изтегля веднъж (около 30 MB).")) {
+            to = if (it < 0) "" else targets[it]; p.transcribeTo = to
+            if (to.isNotEmpty()) com.gpsn0w.voiddial.assist.MlTranslator.download(listOf(java.util.Locale.forLanguageTag(spoken).language, to), wifiOnly = true)
+        }
+    }
+}

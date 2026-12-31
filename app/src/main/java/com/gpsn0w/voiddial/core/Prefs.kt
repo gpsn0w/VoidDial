@@ -41,6 +41,13 @@ class Prefs(ctx: Context) {
     var callNotes by BoolPref("call_notes", false)
     /** "Remind me" on a missed call: minutes until the reminder (0 = off). */
     var remindMin by IntPref("remind_min", 0)
+    /** Front-camera photo of whoever enters the fake or a wrong PIN (needs the camera permission). */
+    var intruderPhoto by BoolPref("intruder_photo", false)
+    /** Text record of calls: start it on every call by itself (off: only with the button). */
+    var transcribeAuto by BoolPref("tx_auto", false)
+    /** Language spoken in calls ("" = the app's language) and the one to translate into ("" = none). */
+    var transcribeLang by StrPref("tx_lang", "")
+    var transcribeTo by StrPref("tx_to", "")
     var fakeVoiceText by StrPref("fake_voice_text", "")
     var fakeVoiceFile by StrPref("fake_voice_file", "")
     var ttsVoice by StrPref("tts_voice", "")

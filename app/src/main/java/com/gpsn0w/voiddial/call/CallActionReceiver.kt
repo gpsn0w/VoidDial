@@ -36,9 +36,11 @@ class CallActionReceiver : BroadcastReceiver() {
                 val fire = android.app.PendingIntent.getBroadcast(ctx, 5000 + (n.hashCode() and 0xfff),
                     Intent(ctx, CallActionReceiver::class.java).setAction(REMIND_FIRE).putExtra("n", n),
                     android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
-                ctx.getSystemService(android.app.AlarmManager::class.java)
-                    // A fixed 10-minute window (no special permission). Plain set() may be late by most of the delay.
-                    .setWindow(android.app.AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + mins * 60_000L, 10 * 60_000L, fire)
+                val am = ctx.getSystemService(android.app.AlarmManager::class.java)
+                val at = System.currentTimeMillis() + mins * 60_000L
+                // On time where the app may set exact alarms (it already may, for scheduled fake calls); else a 10-minute window.
+                if (android.os.Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, at, fire)
+                else am.setWindow(android.app.AlarmManager.RTC_WAKEUP, at, 10 * 60_000L, fire)
                 android.widget.Toast.makeText(ctx, com.gpsn0w.voiddial.core.tr("I'll remind you in ${Notifications.remindText(mins)}", "Ще ти напомня след ${Notifications.remindText(mins)}"), android.widget.Toast.LENGTH_SHORT).show()
                 return
             }
