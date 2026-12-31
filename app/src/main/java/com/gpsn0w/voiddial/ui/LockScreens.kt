@@ -311,6 +311,7 @@ fun LockScreen(vault: Vault) {
 
 @Composable
 fun SetupScreen(vault: Vault, onDone: () -> Unit) {
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var p1 by remember { mutableStateOf("") }
     var p2 by remember { mutableStateOf("") }
@@ -318,8 +319,18 @@ fun SetupScreen(vault: Vault, onDone: () -> Unit) {
     val ok = p1.length >= 6 && p1 == p2
     val hint = when {
         p1.isNotEmpty() && p1.length < 6 -> tr("At least 6 characters", "Поне 6 символа")
-        p2.isNotEmpty() && p1 != p2 -> tr("Passcodes don't match", "Паролите не съвпадат")
+        p2.isNotEmpty() && p1 != p2 -> tr("PINs don't match", "ПИН-овете не съвпадат")
         else -> " "
+    }
+    fun create() {
+        if (busy) return
+        busy = true
+        val chars = p1.toCharArray(); p1 = ""; p2 = ""
+        scope.launch {
+            withContext(Dispatchers.Default) { vault.setup(chars); chars.fill('\u0000') }
+            SetupFlow.start(com.gpsn0w.voiddial.core.Prefs(ctx))
+            onDone()
+        }
     }
 
     Column(
@@ -329,28 +340,26 @@ fun SetupScreen(vault: Vault, onDone: () -> Unit) {
     ) {
         Spacer(Modifier.height(48.dp))
         BrandHeader(tr("Private calls, encrypted on your device.\nNo accounts. No cloud.", "Лични обаждания, криптирани на устройството ти.\nБез акаунти. Без облак."))
-        Spacer(Modifier.height(28.dp))
-        Feature(Icons.Filled.Lock, tr("Passcode on every open", "Парола при всяко отваряне"), tr("Recordings, private contacts and history stay encrypted until you unlock.", "Записите, личните контакти и историята остават криптирани, докато не отключиш."))
-        Feature(VIcons.Block, tr("Fake decoy", "Фалшива примамка"), tr("A wrong passcode opens a believable phone with fake contacts and calls. Nothing is ever deleted.", "Грешна парола отваря правдоподобен телефон с фалшиви контакти и обаждания. Нищо не се изтрива."))
+        Spacer(Modifier.height(20.dp))
+        LanguagePicker()
+        Spacer(Modifier.height(16.dp))
         Spacer(Modifier.height(24.dp))
-        PasscodeField(p1, { p1 = it }, tr("Create passcode", "Създай парола"))
+        Text(tr("Create your PIN. A few short questions follow.", "Създай своя ПИН. След това има няколко кратки въпроса."), style = MaterialTheme.typography.bodyMedium, color = VD.Muted, textAlign = TextAlign.Center)
         Spacer(Modifier.height(12.dp))
-        PasscodeField(p2, { p2 = it }, tr("Confirm passcode", "Потвърди паролата"), onDone = {})
+        PasscodeField(p1, { p1 = it }, tr("Create PIN", "Създай ПИН"))
+        Spacer(Modifier.height(12.dp))
+        PasscodeField(p2, { p2 = it }, tr("Repeat PIN", "Повтори ПИН-а"), onDone = { if (ok) create() })
         Text(hint, style = MaterialTheme.typography.labelMedium, color = VD.Amber, modifier = Modifier.fillMaxWidth().padding(top = 8.dp, start = 4.dp))
         Spacer(Modifier.height(12.dp))
-        PrimaryButton(if (busy) tr("Generating keys…", "Подготвям сейфа…") else tr("Create vault", "Създай сейф"), enabled = ok, busy = busy) {
-            busy = true
-            val chars = p1.toCharArray(); p1 = ""; p2 = ""
-            scope.launch {
-                withContext(Dispatchers.Default) { vault.setup(chars); chars.fill('\u0000') }
-                onDone()
-            }
-        }
+        PrimaryButton(if (busy) tr("Generating keys…", "Подготвям сейфа…") else tr("Continue", "Продължи"), enabled = ok, busy = busy, onClick = ::create)
         Spacer(Modifier.height(12.dp))
         Text(
-            tr("There is no recovery. If you forget the passcode, the vault cannot be opened by anyone — including you.", "Няма възстановяване. Ако забравиш паролата, сейфът не може да бъде отворен от никого — включително от теб."),
+            tr("Remember your PIN: there is no recovery. If you forget it, nobody can open your private data — not even you.", "Запомни ПИН-а: няма възстановяване. Ако го забравиш, никой не може да отвори личните данни — и ти също."),
             style = MaterialTheme.typography.labelMedium, color = VD.Muted, textAlign = TextAlign.Center
         )
+        Spacer(Modifier.height(24.dp))
+        Feature(Icons.Filled.Lock, tr("PIN on every open", "ПИН при всяко отваряне"), tr("Recordings, private contacts and history stay encrypted until you unlock.", "Записите, личните контакти и историята остават криптирани, докато не отключиш."))
+        Feature(VIcons.Block, tr("Fake decoy", "Фалшива примамка"), tr("A wrong PIN opens a believable phone with fake contacts and calls. Nothing is ever deleted.", "Грешен ПИН отваря правдоподобен телефон с фалшиви контакти и обаждания. Нищо не се изтрива."))
         Spacer(Modifier.height(32.dp))
     }
 }

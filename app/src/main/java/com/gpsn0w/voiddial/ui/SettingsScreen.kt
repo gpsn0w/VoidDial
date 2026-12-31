@@ -272,6 +272,7 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
                 ChoiceRow(tr("Opens on", "Отваря се на"), listOf(0 to tr("Favourites & recents", "Любими и последни"), 1 to tr("Keypad", "Набор"), 3 to tr("Contacts", "Контакти")), if (startTab == 2) 0 else startTab) {
                     startTab = it; p.startTab = it
                 }
+                SetupAgainRow()
                 SettingRow(tr("Default phone app", "Основно приложение за обаждания"), if (Phone.isDefaultDialer(ctx)) "VoidDial" else tr("Not set", "Не е избрано")) { onRole(RoleManager.ROLE_DIALER) }
                 SettingRow(tr("Caller ID & spam app", "Приложение, което разпознава номера и спам"), if (Phone.isScreener(ctx)) "VoidDial" else tr("Not set", "Не е избрано")) { onRole(RoleManager.ROLE_CALL_SCREENING) }
             }

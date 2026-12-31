@@ -35,6 +35,8 @@ class Prefs(ctx: Context) {
     /** Fake call: what the "caller" says after you answer. 0 nothing, 1 typed text, 2 audio file. */
     var fakeVoice by IntPref("fake_voice", 0)
     var bioOffered by BoolPref("bio_offered", false)
+    /** The step-by-step setup is still to be finished (set after the first PIN, or from Settings). */
+    var setupPending by BoolPref("setup_pending", false)
     var fakeVoiceText by StrPref("fake_voice_text", "")
     var fakeVoiceFile by StrPref("fake_voice_file", "")
     var ttsVoice by StrPref("tts_voice", "")

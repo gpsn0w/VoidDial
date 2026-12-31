@@ -32,10 +32,12 @@ class MainActivity : ComponentActivity() {
         harden()
         handle(intent)
         val vault = Vault(this)
+        SetupFlow.init(Prefs(this))
         setContent {
             VoidTheme {
                 val mode by Session.mode.collectAsState()
                 var exists by remember { mutableStateOf(vault.exists()) }
+                val setup by SetupFlow.show
                 when {
                     !exists -> SetupScreen(vault) { exists = true }
                     // Lock protection switched off in Settings: open straight away.
@@ -44,6 +46,8 @@ class MainActivity : ComponentActivity() {
                         androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(com.gpsn0w.voiddial.ui.VD.Bg))
                     }
                     mode == Mode.LOCKED -> LockScreen(vault)
+                    // Step-by-step setup: only in the real vault, never in the decoy.
+                    mode == Mode.REAL && setup -> SetupWizard(vault)
                     else -> HomeScreen(vault, decoy = mode == Mode.DECOY, pendingNumber)
                 }
             }
