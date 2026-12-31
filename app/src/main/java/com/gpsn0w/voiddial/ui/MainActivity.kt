@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.gpsn0w.voiddial.VoidApp
+import androidx.compose.ui.input.pointer.pointerInput
 import com.gpsn0w.voiddial.core.Mode
 import com.gpsn0w.voiddial.core.Prefs
 import com.gpsn0w.voiddial.core.Session
@@ -47,8 +48,8 @@ class MainActivity : ComponentActivity() {
                     }
                     mode == Mode.LOCKED -> LockScreen(vault)
                     // Step-by-step setup: only in the real vault, never in the decoy.
-                    mode == Mode.REAL && setup -> SetupWizard(vault)
-                    else -> HomeScreen(vault, decoy = mode == Mode.DECOY, pendingNumber)
+                    mode == Mode.REAL && setup -> TapGuard(mode) { SetupWizard(vault) }
+                    else -> TapGuard(mode) { HomeScreen(vault, decoy = mode == Mode.DECOY, pendingNumber) }
                 }
             }
         }
@@ -82,3 +83,21 @@ class MainActivity : ComponentActivity() {
 
 /** Sent through pendingNumber to open the Recents tab (from the missed-call notification). */
 const val RECENTS = "#recents"
+
+/**
+ * Right after unlocking, taps meant for the lock screen must not land on the list behind it
+ * (a tap on a recent call dials it). Touches are swallowed for a moment after every unlock.
+ */
+@androidx.compose.runtime.Composable
+private fun TapGuard(mode: Mode, content: @androidx.compose.runtime.Composable () -> Unit) {
+    var guard by remember(mode) { mutableStateOf(true) }
+    androidx.compose.runtime.LaunchedEffect(mode) { kotlinx.coroutines.delay(700); guard = false }
+    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+        content()
+        if (guard) androidx.compose.foundation.layout.Box(
+            androidx.compose.ui.Modifier.fillMaxSize().pointerInput(Unit) {
+                awaitPointerEventScope { while (true) awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial).changes.forEach { it.consume() } }
+            }
+        )
+    }
+}

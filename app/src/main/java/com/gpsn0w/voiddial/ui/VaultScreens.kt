@@ -82,13 +82,13 @@ import java.io.File
 
 @Composable
 fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(22.dp)).background(VD.Surface).padding(18.dp)) { content() }
+    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(14.dp)).background(VD.Surface).padding(18.dp)) { content() }
 }
 
 @Composable
 fun CardTitle(icon: ImageVector, title: String, subtitle: String? = null) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(36.dp).clip(CircleShape).background(VD.Accent.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)).background(VD.Accent.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = VD.Accent, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.width(12.dp))

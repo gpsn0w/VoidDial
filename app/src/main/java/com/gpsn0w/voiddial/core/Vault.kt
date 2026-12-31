@@ -33,6 +33,7 @@ class Vault(private val ctx: Context) {
     private val contactsFile get() = File(dir, "contacts")
     private val blockFile get() = File(dir, "blocked")
     private val logFile get() = File(dir, "log")
+    private val speedFile get() = File(dir, "speed")
     val recDir get() = File(dir, "rec").apply { mkdirs() }
 
     fun exists() = metaFile.exists() || prefs.wiped
@@ -240,6 +241,21 @@ class Vault(private val ctx: Context) {
         saveContacts(contacts() + HiddenContact(UUID.randomUUID().toString(), name.trim(), number.trim()))
 
     fun deleteContact(id: String) = saveContacts(contacts().filterNot { it.id == id })
+
+    /** Speed dial 2–9, encrypted like the contacts (real vault only): digit → (name, number). */
+    fun speedDial(): Map<Int, Pair<String, String>> {
+        val a = readArray(speedFile)
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+            .associate { it.optInt("k") to (it.optString("name") to it.optString("number")) }
+            .filter { it.key in 2..9 && it.value.second.isNotBlank() }
+    }
+
+    fun setSpeedDial(k: Int, name: String?, number: String?) {
+        if (!Session.isReal || k !in 2..9) return
+        val m = speedDial().toMutableMap()
+        if (number.isNullOrBlank()) m.remove(k) else m[k] = (name?.takeIf { it.isNotBlank() } ?: number) to number
+        writeArray(speedFile, JSONArray(m.map { (d, e) -> JSONObject().put("k", d).put("name", e.first).put("number", e.second) }))
+    }
 
     fun blocked(): List<BlockedNumber> = readArray(blockFile).mapObjects { BlockedNumber.from(it) }
 

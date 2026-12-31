@@ -248,10 +248,28 @@ private fun KeypadTab(vault: Vault, decoy: Boolean, number: String, refresh: Int
                 vault.contacts().mapIndexed { i, c -> PhoneContact(-1L - i, c.name, listOf(PhoneNumber(c.number)), false) to true }
         }
     }
-    val found = remember(number, people) {
-        val byContact = people.associateBy({ it.first }, { it.second })
-        ContactsStore.search(people.map { it.first }, number).map { (c, num) -> Triple(c, num, byContact[c] == true) }
+    // Numbers from the call history that aren't in the contacts, found by their digits too.
+    val history by produceState(emptyList<String>(), decoy, refresh, emergency) {
+        value = withContext(Dispatchers.IO) {
+            when {
+                emergency -> emptyList()
+                decoy -> if (Decoy.enabled(ctx)) Decoy.recents(ctx).map { it.number } else emptyList()
+                else -> CallLogTools.read(ctx, 300).map { it.number } + vault.log().filter { it.number.isNotBlank() }.sortedByDescending { it.time }.map { it.number }
+            }.filter { it.isNotBlank() }.distinctBy { Crypto.normalize(it) }
+        }
     }
+    val found = remember(number, people, history) {
+        val byContact = people.associateBy({ it.first }, { it.second })
+        val known = ContactsStore.search(people.map { it.first }, number).map { (c, num) -> Triple(c, num, byContact[c] == true) }
+        val q = number.filter { it.isDigit() }
+        val inContacts = people.flatMap { p -> p.first.numbers.map { Crypto.normalize(it.number) } }.toSet()
+        val fromLog = if (q.length < 3) emptyList() else history.asSequence()
+            .filter { Crypto.normalize(it) !in inContacts && it.filter(Char::isDigit).contains(q) }
+            .take(6).mapIndexed { i, n -> Triple(PhoneContact(HISTORY_ID - i, n, listOf(PhoneNumber(n)), false), n, false) }.toList()
+        known + fromLog
+    }
+    var speedPick by remember { mutableStateOf<Int?>(null) }
+    speedPick?.let { d -> SpeedDialPicker(vault, d) { speedPick = null } }
     val exact = found.any { Crypto.normalize(it.second) == Crypto.normalize(number) }
 
 
@@ -268,7 +286,7 @@ private fun KeypadTab(vault: Vault, decoy: Boolean, number: String, refresh: Int
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(c.name, style = MaterialTheme.typography.titleSmall, color = VD.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(num, style = MaterialTheme.typography.bodySmall, color = VD.Muted, maxLines = 1)
+                        Text(if (c.id <= HISTORY_ID) tr("From recent calls", "От последните обаждания") else num, style = MaterialTheme.typography.bodySmall, color = VD.Muted, maxLines = 1)
                     }
                     IconButton(onClick = { Phone.call(ctx, num) }) { Icon(VIcons.Call, tr("Call", "Обаждане"), tint = VD.Accent, modifier = Modifier.size(20.dp)) }
                 }
@@ -293,6 +311,12 @@ private fun KeypadTab(vault: Vault, decoy: Boolean, number: String, refresh: Int
             when (it) {
                 '0' -> onNumber(number + "+")
                 '1' -> if (number.isEmpty()) Phone.voicemail(ctx)
+                in '2'..'9' -> {
+                    val d = it - '0'
+                    // Speed dial: only on an empty keypad, only in the real vault (never in the decoy).
+                    if (number.isNotEmpty() || decoy || emergency) onNumber(number + it)
+                    else vault.speedDial()[d]?.let { e -> Phone.call(ctx, e.second) } ?: run { speedPick = d }
+                }
             }
         })
         Spacer(Modifier.height(16.dp))
@@ -311,6 +335,9 @@ private fun KeypadTab(vault: Vault, decoy: Boolean, number: String, refresh: Int
         }
     }
 }
+
+/** Ids at or below this mark rows found in the call history, not in the contacts. */
+private const val HISTORY_ID = -5000L
 
 // ------------------------------------------------------------------------------------ recents
 private data class RecentRow(val number: String, val name: String?, val kind: LogKind, val time: Long, val duration: Long, val private: Boolean, val sysId: Long?)
@@ -360,7 +387,7 @@ private fun RecentsTab(vault: Vault, decoy: Boolean, refresh: Int, onPick: (Stri
         AlertDialog(
             onDismissRequest = { confirm = null },
             title = { Text(tr("Delete from call log?", "Да се изтрие ли от списъка с обаждания?")) },
-            text = { Text(r.name ?: r.number) },
+            text = { Text(r.name?.takeIf { it.isNotBlank() } ?: r.number) },
             confirmButton = { TextButton(onClick = { r.sysId?.let { CallLogTools.delete(ctx, it) }; confirm = null; bump++ }) { Text(tr("Delete", "Изтрий"), color = VD.Red) } },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text(tr("Cancel", "Отказ")) } },
             containerColor = VD.Surface
@@ -380,10 +407,12 @@ private fun CallRow(r: RecentRow, onClick: () -> Unit, onLong: () -> Unit) {
         Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = onLong).padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Avatar(r.name ?: r.number, private = r.private)
+        // An empty saved name must not hide the number.
+        val title = r.name?.takeIf { it.isNotBlank() } ?: r.number.ifBlank { tr("Unknown", "Неизвестен") }
+        Avatar(title, size = 40.dp, private = r.private)
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Text(r.name ?: r.number.ifBlank { tr("Unknown", "Неизвестен") }, style = MaterialTheme.typography.titleMedium,
+            Text(title, style = MaterialTheme.typography.titleMedium,
                 color = if (r.kind == LogKind.MISSED) VD.Red else VD.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(icon, null, tint = tint, modifier = Modifier.size(14.dp))
@@ -400,6 +429,7 @@ private fun CallRow(r: RecentRow, onClick: () -> Unit, onLong: () -> Unit) {
         }
         Icon(VIcons.Call, tr("Call", "Обаждане"), tint = VD.Accent, modifier = Modifier.size(20.dp))
     }
+    androidx.compose.material3.HorizontalDivider(Modifier.padding(start = 76.dp, end = 16.dp), thickness = 0.5.dp, color = VD.Outline)
 }
 
 // ---------------------------------------------------------------------------------- favourites

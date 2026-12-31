@@ -16,6 +16,10 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -88,6 +92,13 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
     val ttsReady by VoiceAssistant.ready.collectAsState()
     var hasPanic by remember { mutableStateOf(vault.hasWipePassword()) }
     var dialog by remember { mutableStateOf<String?>(null) }
+    var check by remember { mutableStateOf(false) }
+    if (check) {
+        SecurityCheckScreen(vault, onBack = { check = false }, onRole = onRole, openFake = { dialog = "panic" })
+        if (dialog == "panic") PanicDialog(vault, hasPanic) { hasPanic = vault.hasWipePassword(); dialog = null }
+        return
+    }
+    val sec = remember(check, dialog) { securityItems(ctx, vault) }
 
     Scaffold(
         containerColor = VD.Bg,
@@ -100,6 +111,18 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
         }
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+            Card {
+                val ok = sec.count { it.ok }
+                CardTitle(VIcons.Shield, tr("Security check", "Проверка на защитата"),
+                    tr("$ok of ${sec.size} protections on", "Включени са $ok от ${sec.size} защити"))
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    val c = if (ok == sec.size) VD.Accent else if (ok * 10 >= sec.size * 6) VD.Amber else VD.Red
+                    sec.forEach { Box(Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(2.dp)).background(if (it.ok) c else VD.Surface2)) }
+                }
+                SettingRow(tr("Open the check", "Отвори проверката"), if (ok == sec.size) tr("Everything is protected", "Всичко е защитено") else tr("See what can be better", "Виж какво може да е по-добре")) { check = true }
+                SettingRow(tr("Speed dial", "Бързи номера"), tr("Hold 2–9 on the keypad to call", "Задръж 2–9 на набора, за да звъннеш")) { dialog = "speed" }
+            }
             Card {
                 CardTitle(VIcons.Record, tr("Call recording", "Запис на разговори"), tr("Sealed with your vault's public key, unreadable while locked.", "Криптирани — никой не може да ги чуе, докато VoidDial е заключен."))
                 Spacer(Modifier.height(8.dp))
@@ -301,6 +324,7 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
             com.gpsn0w.voiddial.core.Decoy.contacts(ctx).joinToString("\n") { it.name + " | " + it.number }, "",
             onSave = { p.decoyContacts = it }) { dialog = null; listsBump++ }
         "greeting" -> GreetingDialog(p) { dialog = null }
+        "speed" -> SpeedDialDialog(vault) { dialog = null }
         "phrases" -> ListDialog(
             tr("Quick phrases", "Бързи фрази"), tr("One phrase per line. Leave empty for the built-in set.", "По една фраза на ред. Остави празно за вградените."),
             VoiceAssistant.quickPhrases(ctx).joinToString("\n"), VoiceAssistant.defaultPhrases().joinToString("\n"),
@@ -375,7 +399,7 @@ private fun ChangePasscodeDialog(vault: Vault, onClose: () -> Unit) {
 }
 
 @Composable
-private fun PanicDialog(vault: Vault, enabled: Boolean, onClose: () -> Unit) {
+internal fun PanicDialog(vault: Vault, enabled: Boolean, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var p1 by remember { mutableStateOf("") }

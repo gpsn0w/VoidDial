@@ -62,8 +62,8 @@ fun Avatar(label: String, size: Dp = 44.dp, private: Boolean = false) {
     val c = if (private) VD.AccentDeep else avatarPalette[(label.hashCode() and 0x7fffffff) % avatarPalette.size]
     val initial = label.trim().firstOrNull { it.isLetter() }?.uppercaseChar()
     Box(
-        Modifier.size(size).clip(CircleShape)
-            .background(Brush.linearGradient(listOf(c.copy(alpha = 0.95f), c.copy(alpha = 0.55f)))),
+        Modifier.size(size).clip(RoundedCornerShape(percent = 26))
+            .background(Brush.linearGradient(listOf(c.copy(alpha = 0.95f), c.copy(alpha = 0.6f)))),
         contentAlignment = Alignment.Center
     ) {
         if (private) Icon(VIcons.Shield, null, tint = Color.White, modifier = Modifier.size(size * 0.48f))
@@ -120,14 +120,15 @@ private val keys = listOf(
 @Composable
 fun Dialpad(onKey: (Char) -> Unit, onLong: (Char) -> Unit = {}, keyHeight: Dp = 68.dp, light: Boolean = false) {
     val haptics = LocalHapticFeedback.current
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    // Business-style keypad: a grid of square-ish tiles, digit with its letters.
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         keys.chunked(3).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEach { (d, sub) ->
                     Box(
-                        Modifier.weight(1f).padding(horizontal = 10.dp).height(keyHeight)
-                            .clip(RoundedCornerShape(keyHeight / 2))
-                            .background(if (light) VD.Surface2.copy(alpha = 0.6f) else Color.Transparent)
+                        Modifier.weight(1f).height(keyHeight)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (light) VD.Surface2.copy(alpha = 0.6f) else VD.Surface)
                             .combinedClickable(
                                 onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onKey(d[0]) },
                                 onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); onLong(d[0]) }
