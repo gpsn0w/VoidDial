@@ -35,7 +35,7 @@ class RecorderService : Service() {
         val n = NotificationCompat.Builder(this, Notifications.CH_ONGOING)
             .setSmallIcon(R.drawable.ic_stat_call)
             .setContentTitle(tr("Call in progress", "Разговор в ход"))
-            .setContentText(tr("Encrypted session", "Криптирана сесия"))
+            .setContentText(tr("Recording, encrypted", "Записва се, криптирано"))
             .setOngoing(true)
             .setContentIntent(Notifications.inCallIntent(this))
             .build()

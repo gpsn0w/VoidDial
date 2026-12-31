@@ -101,7 +101,7 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Card {
-                CardTitle(VIcons.Record, tr("Call recording", "Запис на разговори"), tr("Sealed with your vault's public key, unreadable while locked.", "Запечатани с публичния ключ на сейфа — нечетими, докато е заключено."))
+                CardTitle(VIcons.Record, tr("Call recording", "Запис на разговори"), tr("Sealed with your vault's public key, unreadable while locked.", "Криптирани — никой не може да ги чуе, докато VoidDial е заключен."))
                 Spacer(Modifier.height(8.dp))
                 ChoiceRow(tr("Auto-record", "Автоматичен запис"), listOf(0 to tr("Off", "Изключено"), 1 to tr("Private contacts", "Лични контакти"), 2 to tr("All calls", "Всички обаждания")), autoRecord) { autoRecord = it; p.autoRecord = it }
                 if (p.recBlocked) Text(
@@ -122,7 +122,7 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
                     tr("Speaks for you with a synthetic voice and shows what the caller says. Works offline.",
                         "Говори вместо теб със синтетичен глас и показва какво казва обаждащият се. Работи без интернет."))
                 Spacer(Modifier.height(8.dp))
-                ChoiceRow(tr("Screen calls", "Скрийнинг на обаждания"), listOf(0 to tr("Off", "Изключено"), 1 to tr("Unknown & hidden numbers", "Непознати и скрити номера")), screenMode,
+                ChoiceRow(tr("Screen calls", "Асистент за непознати"), listOf(0 to tr("Off", "Изключено"), 1 to tr("Unknown & hidden numbers", "Непознати и скрити номера")), screenMode,
                     hint = tr("The assistant answers, asks who is calling, and you decide", "Асистентът вдига, пита кой се обажда, а ти решаваш")) { screenMode = it; p.screenMode = it }
                 if (screenMode != 0) ChoiceRow(tr("Answer after", "Отговор след"), listOf(0 to tr("Immediately", "Веднага"), 3 to tr("3 s", "3 сек"), 8 to tr("8 s", "8 сек"), 15 to tr("15 s", "15 сек")), screenDelay) { screenDelay = it; p.screenDelaySec = it }
                 SettingRow(tr("Greeting", "Поздрав"), p.greeting.ifBlank { VoiceAssistant.defaultGreeting() }) { dialog = "greeting" }
@@ -196,7 +196,7 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
                 }) { if (pack == com.gpsn0w.voiddial.assist.CallTranslator.State.DOWNLOAD) askPack = true }
                 if (askPack) LanguagePackDialog(onDismiss = { askPack = false })
                 var cloudAsr by remember { mutableStateOf(p.translateCloudAsr) }
-                ToggleRow(tr("Standard speech service if needed", "Стандартно разпознаване при нужда"),
+                ToggleRow(tr("Standard speech service if needed", "Разпознаване на говор през интернет, ако на телефона няма"),
                     tr("Only when a language has no offline model on this phone. The phone's speech service may then use the internet.",
                         "Само ако за езика няма офлайн модел на телефона. Тогава услугата за говор на телефона може да ползва интернет."),
                     cloudAsr) { cloudAsr = it; p.translateCloudAsr = it }
@@ -273,7 +273,7 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
                     startTab = it; p.startTab = it
                 }
                 SettingRow(tr("Default phone app", "Основно приложение за обаждания"), if (Phone.isDefaultDialer(ctx)) "VoidDial" else tr("Not set", "Не е избрано")) { onRole(RoleManager.ROLE_DIALER) }
-                SettingRow(tr("Caller ID & spam app", "Приложение за ID на обаждащия се и спам"), if (Phone.isScreener(ctx)) "VoidDial" else tr("Not set", "Не е избрано")) { onRole(RoleManager.ROLE_CALL_SCREENING) }
+                SettingRow(tr("Caller ID & spam app", "Приложение, което разпознава номера и спам"), if (Phone.isScreener(ctx)) "VoidDial" else tr("Not set", "Не е избрано")) { onRole(RoleManager.ROLE_CALL_SCREENING) }
             }
             Text(
                 "VoidDial ${BuildConfig.VERSION_NAME} · " + tr("no accounts · no analytics", "без акаунти · без анализи") + "\n" + tr("Made by gpsn0w & Claude", "Създадено от gpsn0w & Claude"),

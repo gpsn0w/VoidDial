@@ -19,6 +19,14 @@ import java.util.UUID
  * fully working dialer). Optional wipe password and failed-attempt limit crypto-shred the vault.
  */
 class Vault(private val ctx: Context) {
+    /** Opened log entries, only while unlocked with [key]. */
+    private object LogCache { var key: java.security.PrivateKey? = null; var items: MutableList<PrivateLogEntry>? = null }
+
+    companion object {
+        /** Forgets everything opened in memory (called on lock). */
+        fun dropCache() = synchronized(LogCache) { LogCache.key = null; LogCache.items = null }
+    }
+
     private val prefs = Prefs(ctx)
     private val dir get() = File(ctx.filesDir, "v").apply { mkdirs() }
     private val metaFile get() = File(dir, "meta")
@@ -255,21 +263,40 @@ class Vault(private val ctx: Context) {
     fun appendLog(e: PrivateLogEntry) {
         val pub = publicKey() ?: return
         val rec = Crypto.seal(pub, e.json().toString().toByteArray())
-        DataOutputStream(java.io.FileOutputStream(logFile, true).buffered()).use { it.writeInt(rec.size); it.write(rec) }
+        synchronized(LogCache) {
+            DataOutputStream(java.io.FileOutputStream(logFile, true).buffered()).use { it.writeInt(rec.size); it.write(rec) }
+            if (LogCache.key != null && LogCache.key === Session.privateKey) LogCache.items?.add(e)
+        }
     }
 
+    /**
+     * Every entry is sealed on its own (so it can be written while locked), which makes reading them all
+     * slow once the log is long. While unlocked the opened entries are kept in memory; locking drops them.
+     */
     fun log(): List<PrivateLogEntry> {
         val k = Session.privateKey ?: return emptyList()
-        if (!logFile.exists()) return emptyList()
+        synchronized(LogCache) { if (LogCache.key === k) LogCache.items?.let { return it.sortedByDescending { e -> e.time } } }
         val out = ArrayList<PrivateLogEntry>()
-        DataInputStream(logFile.inputStream().buffered()).use { inp ->
-            while (true) {
-                val len = try { inp.readInt() } catch (_: EOFException) { break }
-                if (len <= 0 || len > 1_000_000) break
-                val b = ByteArray(len); inp.readFully(b)
-                runCatching { out += PrivateLogEntry.from(JSONObject(String(Crypto.open(k, b)))) }
+        if (logFile.exists()) runCatching {
+            var good = 0L; var broken = false; val size = logFile.length()
+            DataInputStream(logFile.inputStream().buffered()).use { inp ->
+                while (true) {
+                    val len = try { inp.readInt() } catch (_: EOFException) { if (good < logFile.length()) broken = true; break }
+                    if (len <= 0 || len > 1_000_000) { broken = true; break }
+                    val b = ByteArray(len)
+                    // A record cut short (app killed mid-write) ends the log instead of crashing on it.
+                    try { inp.readFully(b) } catch (_: EOFException) { broken = true; break }
+                    good += 4 + len
+                    runCatching { out += PrivateLogEntry.from(JSONObject(String(Crypto.open(k, b)))) }
+                }
+            }
+            // Cut the damaged tail off, or every entry written after it would stay unreadable.
+            if (broken) synchronized(LogCache) {
+                // Only if nothing was appended meanwhile (a call ending on another thread).
+                if (logFile.length() == size) runCatching { java.io.RandomAccessFile(logFile, "rw").use { it.setLength(good) } }
             }
         }
+        synchronized(LogCache) { if (Session.privateKey === k) { LogCache.key = k; LogCache.items = ArrayList(out) } }
         return out.sortedByDescending { it.time }
     }
 
@@ -278,7 +305,10 @@ class Vault(private val ctx: Context) {
         if (!Session.isReal) return
         val entries = log().filter(keep).sortedBy { it.time }
         Crypto.shred(logFile)
+        dropCache()
         entries.forEach { appendLog(it) }
+        val k = Session.privateKey
+        if (k != null) synchronized(LogCache) { LogCache.key = k; LogCache.items = ArrayList(entries) }
     }
 
     // ------------------------------------------------------------------ recordings

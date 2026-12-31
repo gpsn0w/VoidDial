@@ -132,7 +132,8 @@ class InCallActivity : ComponentActivity() {
                         { second.call.unhold() } // Telecom puts the active call on hold itself
                     } else null,
                     onMerge = if (canMerge) {
-                        { if (second!!.call in cur!!.call.conferenceableCalls) cur.call.conference(second.call) else cur.call.mergeConference() }
+                        { runCatching { val a = cur ?: return@runCatching; val b = second ?: return@runCatching
+                            if (b.call in a.call.conferenceableCalls) a.call.conference(b.call) else a.call.mergeConference() } }
                     } else null,
                     onTranslate = {
                         if (com.gpsn0w.voiddial.assist.LiveTranslate.active.value) com.gpsn0w.voiddial.assist.LiveTranslate.stop()

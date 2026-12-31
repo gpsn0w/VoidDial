@@ -155,7 +155,7 @@ private fun Recordings(vault: Vault) {
     }
 
     val l = list ?: return
-    if (l.isEmpty()) { EmptyState(VIcons.Record, tr("No recordings", "Няма записи"), tr("Recordings are sealed with your vault key the moment a call ends.", "Записите се запечатват с ключа на сейфа в момента, в който разговорът приключи.")); return }
+    if (l.isEmpty()) { EmptyState(VIcons.Record, tr("No recordings", "Няма записи"), tr("Recordings are sealed with your vault key the moment a call ends.", "Записът се криптира веднага щом разговорът приключи.")); return }
     LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
         items(l, key = { it.id }) { r ->
             val isPlaying = playing == r.id
@@ -363,7 +363,7 @@ fun ToolsTab(vault: Vault) {
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 prefixes, { prefixes = it; prefs.blockPrefixes = it },
-                label = { Text(tr("Blocked prefixes", "Блокирани префикси")) }, placeholder = { Text("+882, 0900, +44 70") },
+                label = { Text(tr("Blocked prefixes", "Блокирани начала на номера")) }, placeholder = { Text("+882, 0900, +44 70") },
                 shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(12.dp))
@@ -405,7 +405,7 @@ fun ToggleRow(title: String, subtitle: String?, checked: Boolean, onChange: (Boo
 private fun reasonText(note: String) = when (note) {
     "hidden number" -> tr("hidden number", "скрит номер")
     "blocklist" -> tr("blocklist", "черен списък")
-    "prefix" -> tr("prefix", "префикс")
+    "prefix" -> tr("prefix", "начало на номер")
     "unknown caller" -> tr("unknown caller", "непознат")
     else -> note
 }

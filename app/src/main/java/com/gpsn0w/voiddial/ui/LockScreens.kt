@@ -338,7 +338,7 @@ fun SetupScreen(vault: Vault, onDone: () -> Unit) {
         PasscodeField(p2, { p2 = it }, tr("Confirm passcode", "Потвърди паролата"), onDone = {})
         Text(hint, style = MaterialTheme.typography.labelMedium, color = VD.Amber, modifier = Modifier.fillMaxWidth().padding(top = 8.dp, start = 4.dp))
         Spacer(Modifier.height(12.dp))
-        PrimaryButton(if (busy) tr("Generating keys…", "Генериране на ключове…") else tr("Create vault", "Създай сейф"), enabled = ok, busy = busy) {
+        PrimaryButton(if (busy) tr("Generating keys…", "Подготвям сейфа…") else tr("Create vault", "Създай сейф"), enabled = ok, busy = busy) {
             busy = true
             val chars = p1.toCharArray(); p1 = ""; p2 = ""
             scope.launch {
