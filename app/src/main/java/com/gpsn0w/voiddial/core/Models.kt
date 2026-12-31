@@ -13,7 +13,7 @@ data class BlockedNumber(val number: String, val note: String = "") {
     companion object { fun from(o: JSONObject) = BlockedNumber(o.getString("number"), o.optString("note")) }
 }
 
-enum class LogKind { INCOMING, OUTGOING, MISSED, REJECTED, BLOCKED, INTRUSION, WIPE_ARMED, SCREENED }
+enum class LogKind { INCOMING, OUTGOING, MISSED, REJECTED, BLOCKED, INTRUSION, WIPE_ARMED, SCREENED, NOTE }
 
 data class PrivateLogEntry(val kind: LogKind, val number: String, val time: Long, val durationSec: Long = 0, val note: String = "") {
     fun json() = JSONObject().put("k", kind.name).put("n", number).put("t", time).put("d", durationSec).put("x", note)

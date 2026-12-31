@@ -11,6 +11,8 @@ class CallActionReceiver : BroadcastReceiver() {
         const val HANGUP = "com.gpsn0w.voiddial.HANGUP"
         const val CALL_BACK = "com.gpsn0w.voiddial.CALL_BACK"
         const val CLEAR_MISSED = "com.gpsn0w.voiddial.CLEAR_MISSED"
+        const val REMIND = "com.gpsn0w.voiddial.REMIND"
+        const val REMIND_FIRE = "com.gpsn0w.voiddial.REMIND_FIRE"
 
         /** Tells Telecom the missed calls were seen, so the count starts again from zero. */
         fun clearMissed(ctx: Context) {
@@ -21,7 +23,29 @@ class CallActionReceiver : BroadcastReceiver() {
 
     override fun onReceive(ctx: Context, i: Intent) {
         when (i.action) {
-            CALL_BACK -> { clearMissed(ctx); i.getStringExtra("n")?.let { com.gpsn0w.voiddial.ui.Phone.call(ctx, it) }; return }
+            CALL_BACK -> {
+                clearMissed(ctx)
+                i.getIntExtra("nid", 0).takeIf { it != 0 }?.let { ctx.getSystemService(android.app.NotificationManager::class.java).cancel(it) }
+                i.getStringExtra("n")?.let { com.gpsn0w.voiddial.ui.Phone.call(ctx, it) }; return
+            }
+            REMIND -> {
+                val n = i.getStringExtra("n") ?: return
+                val mins = com.gpsn0w.voiddial.core.Prefs(ctx).remindMin.takeIf { it > 0 } ?: 60
+                clearMissed(ctx)
+                // Inexact alarm: no special permission, may come a few minutes late. Nothing else is touched.
+                val fire = android.app.PendingIntent.getBroadcast(ctx, 5000 + (n.hashCode() and 0xfff),
+                    Intent(ctx, CallActionReceiver::class.java).setAction(REMIND_FIRE).putExtra("n", n),
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+                ctx.getSystemService(android.app.AlarmManager::class.java)
+                    // A fixed 10-minute window (no special permission). Plain set() may be late by most of the delay.
+                    .setWindow(android.app.AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + mins * 60_000L, 10 * 60_000L, fire)
+                android.widget.Toast.makeText(ctx, com.gpsn0w.voiddial.core.tr("I'll remind you in ${Notifications.remindText(mins)}", "Ще ти напомня след ${Notifications.remindText(mins)}"), android.widget.Toast.LENGTH_SHORT).show()
+                return
+            }
+            REMIND_FIRE -> {
+                val n = i.getStringExtra("n") ?: return
+                Notifications.reminder(ctx, n, MissedCallReceiver.labelFor(ctx, n)); return
+            }
             CLEAR_MISSED -> { clearMissed(ctx); return }
         }
         // Answer/decline act on the ringing call, not on a call already in progress (call waiting).

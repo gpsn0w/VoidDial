@@ -109,6 +109,9 @@ fun HomeScreen(vault: Vault, decoy: Boolean, pendingNumber: MutableState<String?
         if (missing.isNotEmpty()) permLauncher.launch(missing.toTypedArray())
     }
     val isDefault = remember(refresh) { Phone.isDefaultDialer(ctx) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val resumed by lifecycle.currentStateFlow.collectAsState()
+    LaunchedEffect(resumed) { if (resumed == androidx.lifecycle.Lifecycle.State.RESUMED) refresh++ }
 
     // After a passcode unlock, offer fingerprint once if the phone has one and it's off.
     var setupBio by remember { mutableStateOf(false) }
@@ -288,7 +291,8 @@ private fun KeypadTab(vault: Vault, decoy: Boolean, number: String, refresh: Int
                         Text(c.name, style = MaterialTheme.typography.titleSmall, color = VD.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(if (c.id <= HISTORY_ID) tr("From recent calls", "От последните обаждания") else num, style = MaterialTheme.typography.bodySmall, color = VD.Muted, maxLines = 1)
                     }
-                    IconButton(onClick = { Phone.call(ctx, num) }) { Icon(VIcons.Call, tr("Call", "Обаждане"), tint = VD.Accent, modifier = Modifier.size(20.dp)) }
+                    // Decoy numbers are made up (and may belong to a real stranger): never dial them directly.
+                    IconButton(onClick = { if (decoy) onNumber(num.filter { it.isDigit() || it == '+' }) else Phone.call(ctx, num) }) { Icon(VIcons.Call, tr("Call", "Обаждане"), tint = VD.Accent, modifier = Modifier.size(20.dp)) }
                 }
             }
         }
@@ -340,7 +344,7 @@ private fun KeypadTab(vault: Vault, decoy: Boolean, number: String, refresh: Int
 private const val HISTORY_ID = -5000L
 
 // ------------------------------------------------------------------------------------ recents
-private data class RecentRow(val number: String, val name: String?, val kind: LogKind, val time: Long, val duration: Long, val private: Boolean, val sysId: Long?)
+private data class RecentRow(val number: String, val name: String?, val kind: LogKind, val time: Long, val duration: Long, val private: Boolean, val sysId: Long?, val note: String? = null)
 
 @Composable
 /** Favourites on top (when [nav] is given), then the whole call history, newest first. */
@@ -363,7 +367,13 @@ private fun RecentsTab(vault: Vault, decoy: Boolean, refresh: Int, onPick: (Stri
             val priv = vault.log().filter { it.kind in setOf(LogKind.INCOMING, LogKind.OUTGOING, LogKind.MISSED, LogKind.REJECTED) }.map {
                 RecentRow(it.number, names[Crypto.normalize(it.number)] ?: Phone.contactName(ctx, it.number), it.kind, it.time, it.durationSec, true, null)
             }
-            (sys + priv).sortedByDescending { it.time }
+            // Notes written after a call belong to the call that ended just before them.
+            val notes = vault.log().filter { it.kind == LogKind.NOTE }
+            (sys + priv).sortedByDescending { it.time }.map { r ->
+                val end = r.time + (r.duration + 900) * 1000
+                val n = notes.firstOrNull { it.time in r.time..end && Crypto.normalize(it.number) == Crypto.normalize(r.number) }
+                if (n != null) r.copy(note = n.note) else r
+            }
         }
     }
     var confirm by remember { mutableStateOf<RecentRow?>(null) }
@@ -426,6 +436,7 @@ private fun CallRow(r: RecentRow, onClick: () -> Unit, onLong: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium, color = VD.Muted
                 )
             }
+            r.note?.let { Text("✎ $it", style = MaterialTheme.typography.bodyMedium, color = VD.Text.copy(alpha = 0.85f), maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp)) }
         }
         Icon(VIcons.Call, tr("Call", "Обаждане"), tint = VD.Accent, modifier = Modifier.size(20.dp))
     }

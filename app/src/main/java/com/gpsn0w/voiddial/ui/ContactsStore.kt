@@ -15,11 +15,15 @@ data class PhoneContact(
     val name: String,
     val numbers: List<PhoneNumber>,
     val starred: Boolean,
+    val emails: List<String> = emptyList(),
 ) {
     val first get() = numbers.firstOrNull()?.number.orEmpty()
 }
 
 data class PhoneNumber(val number: String, val type: Int = P.TYPE_MOBILE, val label: String? = null)
+
+/** A row another app (Viber, WhatsApp, Telegram, Signal, Meet…) put on this contact, e.g. "Free call". */
+data class AppLink(val dataId: Long, val mime: String, val app: String, val action: String, val pkg: String?)
 
 /** The phone's address book: read, add, edit, delete, favourite. Works with any account on the phone. */
 object ContactsStore {
@@ -47,12 +51,84 @@ object ContactsStore {
         map.values.toList()
     }.getOrDefault(emptyList())
 
-    fun get(ctx: Context, id: Long) = all(ctx).firstOrNull { it.id == id }
+    fun get(ctx: Context, id: Long) = all(ctx).firstOrNull { it.id == id }?.let { it.copy(emails = emails(ctx, id)) }
+
+    private val E = ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE
+
+    fun emails(ctx: Context, id: Long): List<String> = runCatching {
+        ctx.contentResolver.query(Data.CONTENT_URI, arrayOf(Data.DATA1),
+            Data.CONTACT_ID + "=? AND " + Data.MIMETYPE + "=?", arrayOf(id.toString(), E), null)
+            ?.use { c -> buildList { while (c.moveToNext()) c.getString(0)?.trim()?.takeIf { it.isNotEmpty() }?.let { add(it) } } }
+            ?.distinctBy { it.lowercase() } ?: emptyList()
+    }.getOrDefault(emptyList())
+
+    /** Standard contact fields; everything else on a contact was added by another app. */
+    private val standard = setOf(
+        P.CONTENT_ITEM_TYPE, E, N.CONTENT_ITEM_TYPE,
+        ContactsContract.CommonDataKinds.Photo.CONTENT_ITEM_TYPE, ContactsContract.CommonDataKinds.GroupMembership.CONTENT_ITEM_TYPE,
+        ContactsContract.CommonDataKinds.Note.CONTENT_ITEM_TYPE, ContactsContract.CommonDataKinds.Organization.CONTENT_ITEM_TYPE,
+        ContactsContract.CommonDataKinds.Nickname.CONTENT_ITEM_TYPE, ContactsContract.CommonDataKinds.Website.CONTENT_ITEM_TYPE,
+        ContactsContract.CommonDataKinds.Event.CONTENT_ITEM_TYPE, ContactsContract.CommonDataKinds.StructuredPostal.CONTENT_ITEM_TYPE,
+        ContactsContract.CommonDataKinds.Identity.CONTENT_ITEM_TYPE, ContactsContract.CommonDataKinds.Im.CONTENT_ITEM_TYPE,
+        ContactsContract.CommonDataKinds.Relation.CONTENT_ITEM_TYPE, ContactsContract.CommonDataKinds.SipAddress.CONTENT_ITEM_TYPE,
+    )
+
+    /**
+     * Messaging and calling apps linked to this contact, read from the phone's own contacts (no
+     * internet): each app that knows this number adds rows like "Viber call" or "WhatsApp message".
+     */
+    fun appLinks(ctx: Context, id: Long): List<AppLink> = runCatching {
+        val accountOf = HashMap<Long, String?>()
+        ctx.contentResolver.query(RawContacts.CONTENT_URI, arrayOf(RawContacts._ID, RawContacts.ACCOUNT_TYPE),
+            RawContacts.CONTACT_ID + "=?", arrayOf(id.toString()), null)?.use { c -> while (c.moveToNext()) accountOf[c.getLong(0)] = c.getString(1) }
+        val pm = ctx.packageManager
+        ctx.contentResolver.query(Data.CONTENT_URI, arrayOf(Data._ID, Data.MIMETYPE, Data.RAW_CONTACT_ID, Data.DATA1, Data.DATA2, Data.DATA3),
+            Data.CONTACT_ID + "=?", arrayOf(id.toString()), null)?.use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    val mime = c.getString(1) ?: continue
+                    if (mime in standard) continue
+                    val acct = accountOf[c.getLong(2)]
+                    val pkg = acct?.takeIf { a -> runCatching { pm.getPackageInfo(a, 0) }.isSuccess } ?: knownPackage(mime)
+                    val app = knownName(mime) ?: pkg?.let { p -> runCatching { pm.getApplicationLabel(pm.getApplicationInfo(p, 0)).toString() }.getOrNull() } ?: continue
+                    val action = listOf(c.getString(5), c.getString(4)).firstOrNull { !it.isNullOrBlank() && !it.all { ch -> ch.isDigit() } } ?: app
+                    add(AppLink(c.getLong(0), mime, app, action, pkg))
+                }
+            }.distinctBy { it.mime + it.action }
+        } ?: emptyList()
+    }.getOrDefault(emptyList())
+
+    private fun knownName(mime: String) = when {
+        "viber" in mime -> "Viber"
+        "whatsapp" in mime -> "WhatsApp"
+        "telegram" in mime -> "Telegram"
+        "thoughtcrime" in mime || "signal" in mime -> "Signal"
+        "tachyon" in mime -> "Google Meet"
+        "skype" in mime -> "Skype"
+        "facebook.orca" in mime -> "Messenger"
+        else -> null
+    }
+
+    private fun knownPackage(mime: String) = when {
+        "viber" in mime -> "com.viber.voip"
+        "whatsapp" in mime -> "com.whatsapp"
+        "telegram" in mime -> "org.telegram.messenger"
+        "thoughtcrime" in mime -> "org.thoughtcrime.securesms"
+        "tachyon" in mime -> "com.google.android.apps.tachyon"
+        else -> null
+    }
+
+    /** Opens the linked app's action (chat, call…) the same way the phone's Contacts app does. */
+    fun openLink(ctx: Context, l: AppLink): Boolean = runCatching {
+        ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW)
+            .setDataAndType(android.content.ContentUris.withAppendedId(Data.CONTENT_URI, l.dataId), l.mime)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); true
+    }.getOrDefault(false)
 
     fun digits(s: String) = s.filter { it.isDigit() }.takeLast(9)
 
     /** Creates a contact on the phone (device-local) and returns its id. */
-    fun add(ctx: Context, name: String, numbers: List<PhoneNumber>): Long? = runCatching {
+    fun add(ctx: Context, name: String, numbers: List<PhoneNumber>, emails: List<String> = emptyList()): Long? = runCatching {
         val ops = arrayListOf<ContentProviderOperation>(
             ContentProviderOperation.newInsert(RawContacts.CONTENT_URI)
                 .withValue(RawContacts.ACCOUNT_TYPE, null).withValue(RawContacts.ACCOUNT_NAME, null).build(),
@@ -63,6 +139,11 @@ object ContactsStore {
             ops += ContentProviderOperation.newInsert(Data.CONTENT_URI).withValueBackReference(Data.RAW_CONTACT_ID, 0)
                 .withValue(Data.MIMETYPE, P.CONTENT_ITEM_TYPE).withValue(P.NUMBER, n.number).withValue(P.TYPE, n.type).build()
         }
+        emails.map { it.trim() }.filter { it.isNotEmpty() }.forEach { e ->
+            ops += ContentProviderOperation.newInsert(Data.CONTENT_URI).withValueBackReference(Data.RAW_CONTACT_ID, 0)
+                .withValue(Data.MIMETYPE, E).withValue(Data.DATA1, e)
+                .withValue(ContactsContract.CommonDataKinds.Email.TYPE, ContactsContract.CommonDataKinds.Email.TYPE_HOME).build()
+        }
         val res = ctx.contentResolver.applyBatch(ContactsContract.AUTHORITY, ops)
         val raw = res[0].uri?.lastPathSegment?.toLongOrNull() ?: return null
         ctx.contentResolver.query(RawContacts.CONTENT_URI, arrayOf(RawContacts.CONTACT_ID), RawContacts._ID + "=?", arrayOf(raw.toString()), null)
@@ -70,7 +151,7 @@ object ContactsStore {
     }.getOrNull()
 
     /** Renames the contact and replaces its numbers. */
-    fun update(ctx: Context, id: Long, name: String, numbers: List<PhoneNumber>): Boolean = runCatching {
+    fun update(ctx: Context, id: Long, name: String, numbers: List<PhoneNumber>, emails: List<String>? = null): Boolean = runCatching {
         val raw = rawIds(ctx, id).firstOrNull() ?: return false
         val ops = arrayListOf<ContentProviderOperation>()
         val hasName = ctx.contentResolver.query(Data.CONTENT_URI, arrayOf(Data._ID),
@@ -89,6 +170,18 @@ object ContactsStore {
         numbers.filter { it.number.isNotBlank() }.forEach { n ->
             ops += ContentProviderOperation.newInsert(Data.CONTENT_URI).withValue(Data.RAW_CONTACT_ID, raw)
                 .withValue(Data.MIMETYPE, P.CONTENT_ITEM_TYPE).withValue(P.NUMBER, n.number).withValue(P.TYPE, n.type).build()
+        }
+        // E-mails: only touched when the editor sent a list (same rule as numbers).
+        if (emails != null) {
+            rawIds(ctx, id).forEach { r ->
+                ops += ContentProviderOperation.newDelete(Data.CONTENT_URI)
+                    .withSelection(Data.RAW_CONTACT_ID + "=? AND " + Data.MIMETYPE + "=?", arrayOf(r.toString(), E)).build()
+            }
+            emails.map { it.trim() }.filter { it.isNotEmpty() }.forEach { e ->
+                ops += ContentProviderOperation.newInsert(Data.CONTENT_URI).withValue(Data.RAW_CONTACT_ID, raw)
+                    .withValue(Data.MIMETYPE, E).withValue(Data.DATA1, e)
+                    .withValue(ContactsContract.CommonDataKinds.Email.TYPE, ContactsContract.CommonDataKinds.Email.TYPE_HOME).build()
+            }
         }
         ctx.contentResolver.applyBatch(ContactsContract.AUTHORITY, ops); true
     }.getOrDefault(false)

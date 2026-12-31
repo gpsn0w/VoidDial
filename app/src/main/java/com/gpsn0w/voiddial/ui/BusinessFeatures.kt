@@ -50,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -256,5 +257,45 @@ fun SecurityCheckScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Un
         }
     }
     if (finger) FingerprintSetupDialog(vault) { finger = false; bump++ }
+}
+
+
+// ------------------------------------------------------------------------------------ call notes
+/**
+ * Shown when a call ends (only if "Note after a call" is on). The note is sealed into the vault
+ * right away with its public key, so it works even while VoidDial is locked; reading needs the PIN.
+ */
+@Composable
+fun CallNoteScreen(who: String, onSave: (String) -> Unit, onSkip: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    BackHandler(onBack = onSkip)
+    // Nobody typing: close by itself so the screen doesn't stay up.
+    androidx.compose.runtime.LaunchedEffect(text.isEmpty()) { if (text.isEmpty()) { kotlinx.coroutines.delay(60_000); onSkip() } }
+    androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(250); runCatching { focus.requestFocus() } }
+    Column(
+        Modifier.fillMaxSize().background(VD.Bg).padding(horizontal = 24.dp)
+            .then(Modifier.padding(top = 56.dp)).then(Modifier.padding(bottom = 24.dp))
+    ) {
+        Text(tr("Note about the call", "Бележка към разговора"), style = MaterialTheme.typography.headlineSmall, color = VD.Text)
+        Spacer(Modifier.height(4.dp))
+        Text(who, style = MaterialTheme.typography.titleMedium, color = VD.Accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(18.dp))
+        OutlinedTextField(
+            text, { if (it.length <= 500) text = it },
+            placeholder = { Text(tr("What was it about? (optional)", "За какво стана дума? (по желание)")) },
+            minLines = 4, shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = VD.Accent, unfocusedBorderColor = VD.Outline,
+                focusedContainerColor = VD.Surface, unfocusedContainerColor = VD.Surface)
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(tr("Kept encrypted. Only visible when VoidDial is unlocked.", "Пази се криптирана. Вижда се само когато VoidDial е отключен."),
+            style = MaterialTheme.typography.labelMedium, color = VD.Muted)
+        Spacer(Modifier.height(20.dp))
+        PrimaryButton(tr("Save note", "Запази бележката"), enabled = text.isNotBlank()) { onSave(text) }
+        Spacer(Modifier.height(6.dp))
+        TextButton(onClick = onSkip, modifier = Modifier.fillMaxWidth()) { Text(tr("No note", "Без бележка"), color = VD.Muted) }
+    }
 }
 

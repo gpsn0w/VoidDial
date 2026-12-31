@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,7 +86,20 @@ fun LanguagePicker() {
     }
 }
 
-private enum class Step { FINGER, FAKE, DIALER, PERMS, UNKNOWN, LOCK, DONE }
+private enum class Step { WELCOME, FINGER, FAKE, DIALER, PERMS, UNKNOWN, LOCK, COMFORT, DONE }
+
+/** Short name of each step, shown next to "Step 2 of 9" and on the first screen. */
+private fun Step.label() = when (this) {
+    Step.WELCOME -> tr("Start", "Начало")
+    Step.FINGER -> tr("Fingerprint", "Отпечатък")
+    Step.FAKE -> tr("Fake PIN", "Фалшив ПИН")
+    Step.DIALER -> tr("Phone app", "Телефонно приложение")
+    Step.PERMS -> tr("Permissions", "Разрешения")
+    Step.UNKNOWN -> tr("Unknown callers", "Непознати номера")
+    Step.LOCK -> tr("Auto-lock", "Заключване")
+    Step.COMFORT -> tr("Handy extras", "Удобства")
+    Step.DONE -> tr("Done", "Готово")
+}
 
 /**
  * Setup from start to finish, one simple question per screen. Every step can be skipped and
@@ -98,94 +112,160 @@ fun SetupWizard(vault: Vault) {
     val steps = remember { Step.entries.filter { it != Step.FINGER || Biometric.available(ctx) } }
     var i by remember { mutableIntStateOf(0) }
     var bump by remember { mutableIntStateOf(0) }
+    // Lives as long as the whole setup, so a save isn't cancelled when the step changes.
+    val wizardScope = rememberCoroutineScope()
     val step = steps[i]
     fun next() { if (i < steps.lastIndex) i++ }
     BackHandler(enabled = i > 0) { i-- }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     androidx.compose.runtime.LaunchedEffect(i) { keyboard?.hide() }
+    // Re-check after Android's own dialogs (phone app, permissions) close.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val resumed by lifecycle.currentStateFlow.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(resumed) { bump++ }
 
     val roleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { bump++ }
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { bump++ }
+
+    // Steps with an action: is it done? (Choice steps always just go on.)
+    val done: Boolean? = remember(step, bump) {
+        when (step) {
+            Step.FINGER -> vault.hasBiometric()
+            Step.FAKE -> vault.hasWipePassword()
+            Step.DIALER -> Phone.isDefaultDialer(ctx)
+            Step.PERMS -> Phone.runtimePerms.all { Phone.has(ctx, it) }
+            else -> null
+        }
+    }
 
     Column(
         Modifier.fillMaxSize().background(VD.Bg).statusBarsPadding().navigationBarsPadding().imePadding()
             .padding(horizontal = 24.dp)
     ) {
         Spacer(Modifier.height(16.dp))
-        // Progress: "Step 2 of 7" and a bar.
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(tr("Setup", "Настройване"), style = MaterialTheme.typography.titleMedium, color = VD.Text, modifier = Modifier.weight(1f))
-            Text(tr("Step ${i + 1} of ${steps.size}", "Стъпка ${i + 1} от ${steps.size}"), style = MaterialTheme.typography.labelLarge, color = VD.Muted)
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            steps.indices.forEach { k ->
-                Box(Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(if (k <= i) VD.Accent else VD.Surface2))
+        // Progress: "Step 2 of 9 · Fingerprint" and a bar.
+        if (step != Step.WELCOME) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(step.label(), style = MaterialTheme.typography.titleMedium, color = VD.Text, modifier = Modifier.weight(1f))
+                // Counted like the list on the first screen: the questions only, not "Done".
+                if (step != Step.DONE) Text(tr("Step $i of ${steps.size - 2}", "Стъпка $i от ${steps.size - 2}"), style = MaterialTheme.typography.labelLarge, color = VD.Muted)
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                (1 until steps.size - 1).forEach { k ->
+                    Box(Modifier.weight(1f).height(4.dp).clip(RoundedCornerShape(2.dp)).background(if (k <= i) VD.Accent else VD.Surface2))
+                }
             }
         }
 
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
-            Spacer(Modifier.height(36.dp))
+            Spacer(Modifier.height(if (step == Step.WELCOME) 48.dp else 32.dp))
             when (step) {
+                Step.WELCOME -> {
+                    StepHead(Icons.Filled.Settings, tr("Let's set up VoidDial", "Да настроим VoidDial"),
+                        tr("A few short questions, about a minute. You can skip anything and change it later in Settings.",
+                            "Няколко кратки въпроса, около минута. Можеш да пропуснеш всичко и да го смениш после от Настройки."))
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(VD.Surface).padding(vertical = 6.dp)) {
+                        steps.drop(1).dropLast(1).forEachIndexed { k, st ->
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(26.dp).clip(RoundedCornerShape(7.dp)).background(VD.Surface2), contentAlignment = Alignment.Center) {
+                                    Text("${k + 1}", style = MaterialTheme.typography.labelLarge, color = VD.Text)
+                                }
+                                Spacer(Modifier.width(14.dp))
+                                Text(st.label(), style = MaterialTheme.typography.bodyLarge, color = VD.Text)
+                            }
+                        }
+                    }
+                }
                 Step.FINGER -> FingerStep(vault, bump) { bump++ }
-                Step.FAKE -> FakeStep(vault) { next() }
+                Step.FAKE -> FakeStep(vault, wizardScope) { bump++; if (steps[i] == Step.FAKE) next() }
                 Step.DIALER -> {
-                    val on = remember(bump) { Phone.isDefaultDialer(ctx) }
-                    StepHead(VIcons.Call, tr("Your phone app", "Основно приложение за обаждания"),
-                        tr("So VoidDial can take your calls, show who is calling and block spam. You can switch back to the old phone app at any time.",
-                            "За да може VoidDial да приема обажданията, да показва кой звъни и да спира спама. Можеш да върнеш старото приложение по всяко време."))
-                    Status(on, tr("VoidDial is your phone app", "VoidDial е основното приложение"), tr("Not set yet", "Още не е избрано"))
-                    if (!on) { Spacer(Modifier.height(20.dp)); PrimaryButton(tr("Make VoidDial the phone app", "Избери VoidDial")) { runCatching { roleLauncher.launch(Phone.roleIntent(ctx, RoleManager.ROLE_DIALER)) } } }
+                    StepHead(VIcons.Call, tr("Use VoidDial for calls?", "VoidDial да е твоят телефон?"),
+                        tr("Then VoidDial takes your calls, shows who is calling and stops spam. You can go back to the old phone app any time.",
+                            "Тогава VoidDial приема обажданията, показва кой звъни и спира спама. Можеш да върнеш старото приложение по всяко време."),
+                        Tag.RECOMMENDED)
+                    Status(done == true, tr("Yes, VoidDial takes the calls", "Да, VoidDial приема обажданията"), tr("Not yet", "Още не"))
+                    if (done != true) { Spacer(Modifier.height(20.dp)); PrimaryButton(tr("Yes, use VoidDial", "Да, ползвай VoidDial")) { runCatching { roleLauncher.launch(Phone.roleIntent(ctx, RoleManager.ROLE_DIALER)) } } }
                 }
                 Step.PERMS -> {
                     val missing = remember(bump) { Phone.runtimePerms.filterNot { Phone.has(ctx, it) } }
-                    StepHead(VIcons.Shield, tr("Permissions", "Разрешения"),
-                        tr("Calls, contacts, call history, microphone and notifications. They stay on this phone: VoidDial has no account and never sends your data anywhere.",
-                            "Обаждания, контакти, история, микрофон и известия. Всичко остава на телефона: VoidDial няма акаунт и никога не праща данните ти никъде."))
+                    StepHead(VIcons.Shield, tr("Allow access", "Разреши достъп"),
+                        tr("To calls, contacts, call history, microphone and notifications. Everything stays on this phone: VoidDial has no account and never sends your data anywhere.",
+                            "До обажданията, контактите, историята, микрофона и известията. Всичко остава на телефона: VoidDial няма акаунт и никога не праща данните ти никъде."),
+                        Tag.RECOMMENDED)
                     Status(missing.isEmpty(), tr("All allowed", "Всичко е разрешено"), tr("${missing.size} not allowed yet", "Още ${missing.size} не са разрешени"))
                     if (missing.isNotEmpty()) { Spacer(Modifier.height(20.dp)); PrimaryButton(tr("Allow", "Разреши")) { permLauncher.launch(missing.toTypedArray()) } }
                 }
                 Step.UNKNOWN -> {
                     var screen by remember { mutableIntStateOf(p.screenMode) }
                     var hidden by remember { mutableStateOf(p.blockHidden) }
-                    StepHead(VIcons.Block, tr("Unknown callers", "Непознати номера"),
-                        tr("Pick what happens when someone not in your contacts calls.", "Избери какво да става, когато звъни някой, който не е в контактите ти."))
-                    Option(tr("Ring as normal", "Звъни нормално"), tr("Like any phone", "Като всеки телефон"), screen == 0) { screen = 0; p.screenMode = 0 }
-                    Option(tr("Assistant answers first", "Първо вдига асистентът"),
-                        tr("It asks who is calling and you read the answer, then pick up or hang up", "Пита кой се обажда, ти четеш отговора и решаваш дали да вдигнеш"), screen == 1) { screen = 1; p.screenMode = 1 }
-                    Spacer(Modifier.height(8.dp))
-                    Option(tr("Block hidden numbers", "Спирай скритите номера"), tr("Calls with no number never ring", "Обаждания без номер не звънят"), hidden, check = true) { hidden = !hidden; p.blockHidden = hidden }
+                    StepHead(VIcons.Block, tr("When a stranger calls", "Когато звъни непознат"),
+                        tr("Someone who isn't in your contacts. Pick one.", "Някой, който не е в контактите ти. Избери едно."), Tag.OPTIONAL)
+                    Option(tr("Ring as normal", "Да звъни нормално"), tr("Like any phone", "Като всеки телефон"), screen == 0) { screen = 0; p.screenMode = 0 }
+                    Option(tr("The assistant answers first", "Първо да вдига асистентът"),
+                        tr("It asks who is calling. You read the answer and decide whether to pick up.", "Пита кой се обажда. Ти четеш отговора и решаваш дали да вдигнеш."), screen == 1) { screen = 1; p.screenMode = 1 }
+                    Spacer(Modifier.height(14.dp))
+                    Text(tr("And also:", "И още:"), style = MaterialTheme.typography.labelLarge, color = VD.Muted, modifier = Modifier.fillMaxWidth())
+                    Option(tr("Stop hidden numbers", "Спирай скритите номера"), tr("Calls with no number never ring", "Обаждания без номер не звънят"), hidden, check = true) { hidden = !hidden; p.blockHidden = hidden }
                 }
                 Step.LOCK -> {
                     var sec by remember { mutableIntStateOf(p.autoLockSec) }
-                    StepHead(Icons.Filled.Lock, tr("Lock again after", "Заключвай отново след"),
-                        tr("When you leave VoidDial, it locks itself after this time. It never locks during a call.",
-                            "Като излезеш от VoidDial, той се заключва сам след това време. Никога не се заключва по време на разговор."))
+                    StepHead(Icons.Filled.Lock, tr("Lock again after…", "Заключвай отново след…"),
+                        tr("When you leave VoidDial, it locks itself after this time. Never during a call.",
+                            "Като излезеш от VoidDial, той се заключва сам след това време. Никога по време на разговор."))
                     listOf(0 to tr("Right away", "Веднага"), 30 to tr("30 seconds", "30 секунди"), 60 to tr("1 minute", "1 минута"), 300 to tr("5 minutes", "5 минути")).forEach { (v, l) ->
                         Option(l, if (v == 30) tr("Recommended", "Препоръчително") else null, sec == v) { sec = v; p.autoLockSec = v }
                     }
                 }
-                Step.DONE -> {
-                    StepHead(Icons.Filled.Check, tr("All set", "Готово"), tr("Here is what is on. Everything can be changed in Settings.", "Ето какво е включено. Всичко се сменя от Настройки."))
-                    Summary(tr("PIN", "ПИН"), true)
-                    if (Biometric.available(ctx)) Summary(tr("Fingerprint", "Отпечатък"), vault.hasBiometric())
-                    Summary(tr("Fake PIN", "Фалшив ПИН"), vault.hasWipePassword())
-                    Summary(tr("Phone app", "Основно приложение"), Phone.isDefaultDialer(ctx))
-                    Summary(tr("Permissions", "Разрешения"), Phone.runtimePerms.all { Phone.has(ctx, it) })
-                    Summary(tr("Assistant for unknown callers", "Асистент за непознати"), p.screenMode != 0)
-                    Summary(tr("Hidden numbers blocked", "Скритите номера се спират"), p.blockHidden)
+                Step.COMFORT -> {
+                    var notes by remember { mutableStateOf(p.callNotes) }
+                    var remind by remember { mutableIntStateOf(p.remindMin) }
+                    StepHead(VIcons.History, tr("Handy extras", "Удобства"),
+                        tr("Both are off unless you turn them on.", "И двете са изключени, ако не ги включиш."), Tag.OPTIONAL)
+                    Option(tr("Note after a call", "Бележка след разговор"),
+                        tr("When a call ends you can write a line or two. Kept encrypted, shown under the call in Recents.",
+                            "Като свърши разговорът, можеш да напишеш ред-два. Пази се криптирана и се вижда под обаждането в „Последни“."),
+                        notes, check = true) { notes = !notes; p.callNotes = notes }
                     Spacer(Modifier.height(14.dp))
-                    Text(tr("More in Settings: call recording, translation during calls, fake calls, the assistant's voice.",
-                        "Още в Настройки: запис на разговори, превод по време на разговор, фалшиви обаждания, гласът на асистента."),
+                    Text(tr("Remind me to call back a missed call:", "Напомняй ми да върна пропуснато обаждане:"),
+                        style = MaterialTheme.typography.labelLarge, color = VD.Muted, modifier = Modifier.fillMaxWidth())
+                    listOf(0 to tr("No", "Не"), 15 to tr("After 15 minutes", "След 15 минути"), 60 to tr("After 1 hour", "След 1 час"), 180 to tr("After 3 hours", "След 3 часа")).forEach { (v, l) ->
+                        Option(l, null, remind == v) { remind = v; p.remindMin = v }
+                    }
+                    Text(tr("The missed-call notification gets a “Remind me” button. Nothing happens unless you tap it.",
+                        "Известието за пропуснато обаждане получава бутон „Напомни ми“. Нищо не става, ако не го натиснеш."),
+                        style = MaterialTheme.typography.bodySmall, color = VD.Muted, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+                }
+                Step.DONE -> {
+                    StepHead(Icons.Filled.Check, tr("All set", "Готово"), tr("Here is what is on. Tap a line to change it.", "Ето какво е включено. Натисни ред, за да го смениш."))
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(VD.Surface).padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        fun go(st: Step) { steps.indexOf(st).takeIf { it >= 0 }?.let { i = it } }
+                        Summary(tr("PIN", "ПИН"), true) {}
+                        if (Biometric.available(ctx)) Summary(tr("Fingerprint", "Отпечатък"), vault.hasBiometric()) { go(Step.FINGER) }
+                        Summary(tr("Fake PIN", "Фалшив ПИН"), vault.hasWipePassword()) { go(Step.FAKE) }
+                        Summary(tr("VoidDial takes the calls", "VoidDial приема обажданията"), Phone.isDefaultDialer(ctx)) { go(Step.DIALER) }
+                        Summary(tr("Permissions", "Разрешения"), Phone.runtimePerms.all { Phone.has(ctx, it) }) { go(Step.PERMS) }
+                        Summary(tr("Assistant for strangers", "Асистент за непознати"), p.screenMode != 0) { go(Step.UNKNOWN) }
+                        Summary(tr("Hidden numbers stopped", "Скритите номера се спират"), p.blockHidden) { go(Step.UNKNOWN) }
+                        Summary(tr("Note after a call", "Бележка след разговор"), p.callNotes) { go(Step.COMFORT) }
+                        Summary(tr("Call-back reminder", "Напомняне за пропуснати"), p.remindMin > 0) { go(Step.COMFORT) }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text(tr("More in Settings: call recording, translation during calls, fake calls, speed dial.",
+                        "Още в Настройки: запис на разговори, превод по време на разговор, фалшиви обаждания, бързи номера."),
                         style = MaterialTheme.typography.bodyMedium, color = VD.Muted, textAlign = TextAlign.Center)
                 }
             }
             Spacer(Modifier.height(24.dp))
         }
 
-        // Bottom: one big button forward, a small "back".
-        if (step == Step.DONE) PrimaryButton(tr("Open VoidDial", "Отвори VoidDial")) { SetupFlow.finish(p) }
-        else if (step != Step.FAKE) PrimaryButton(tr("Next", "Напред")) { next() }
+        // Bottom: one big button. It says "Skip" when the step's action wasn't done, so it's always clear.
+        when {
+            step == Step.WELCOME -> PrimaryButton(tr("Start", "Започни")) { next() }
+            step == Step.DONE -> PrimaryButton(tr("Open VoidDial", "Отвори VoidDial")) { SetupFlow.finish(p) }
+            done == false -> SecondaryButton(tr("Skip this step", "Пропусни тази стъпка")) { next() }
+            else -> PrimaryButton(tr("Next", "Напред")) { next() }
+        }
         Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
             if (i > 0) TextButton(onClick = { i-- }) { Text(tr("Back", "Назад"), color = VD.Muted) }
             Spacer(Modifier.weight(1f))
@@ -194,31 +274,44 @@ fun SetupWizard(vault: Vault) {
     }
 }
 
+private enum class Tag { RECOMMENDED, OPTIONAL }
+
+@Composable
+private fun SecondaryButton(text: String, onClick: () -> Unit) {
+    androidx.compose.material3.OutlinedButton(
+        onClick = onClick, shape = RoundedCornerShape(16.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, VD.Outline),
+        modifier = Modifier.fillMaxWidth().height(54.dp)
+    ) { Text(text, style = MaterialTheme.typography.titleMedium, color = VD.Text) }
+}
+
 @Composable
 private fun FingerStep(vault: Vault, bump: Int, changed: () -> Unit) {
     var dialog by remember { mutableStateOf(false) }
     val on = remember(bump) { vault.hasBiometric() }
-    StepHead(VIcons.Fingerprint, tr("Unlock with fingerprint", "Отключване с пръст"),
-        tr("Just touch the sensor to open VoidDial. Only fingerprint, never face. The PIN keeps working.",
-            "Само докосни сензора и VoidDial се отваря. Само пръст, никога лице. ПИН-ът продължава да работи."))
+    StepHead(VIcons.Fingerprint, tr("Open with your fingerprint?", "Отключване с пръст?"),
+        tr("Just touch the sensor to open VoidDial. Fingerprint only, never face. The PIN keeps working.",
+            "Само докосни сензора и VoidDial се отваря. Само пръст, никога лице. ПИН-ът продължава да работи."), Tag.RECOMMENDED)
     Status(on, tr("Fingerprint is on", "Отпечатъкът е включен"), tr("Off", "Изключен"))
     if (!on) { Spacer(Modifier.height(20.dp)); PrimaryButton(tr("Turn on fingerprint", "Включи отпечатъка")) { dialog = true } }
     if (dialog) FingerprintSetupDialog(vault) { dialog = false; changed() }
 }
 
 @Composable
-private fun FakeStep(vault: Vault, next: () -> Unit) {
+private fun FakeStep(vault: Vault, scope: kotlinx.coroutines.CoroutineScope, next: () -> Unit) {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     var p1 by remember { mutableStateOf("") }
     var p2 by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var has by remember { mutableStateOf(vault.hasWipePassword()) }
-    StepHead(VIcons.Block, tr("Fake PIN", "Фалшив ПИН"),
+    StepHead(VIcons.Block, tr("A fake PIN for emergencies?", "Фалшив ПИН за опасни моменти?"),
         tr("If someone forces you to open VoidDial, give them this PIN. They see an ordinary phone with made-up contacts and calls. Your real ones stay hidden and nothing is deleted.",
-            "Ако някой те принуди да отвориш VoidDial, дай му този ПИН. Ще види обикновен телефон с измислени контакти и обаждания. Истинските остават скрити и нищо не се трие."))
+            "Ако някой те принуди да отвориш VoidDial, дай му този ПИН. Ще види обикновен телефон с измислени контакти и обаждания. Истинските остават скрити и нищо не се трие."), Tag.RECOMMENDED)
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     fun save() {
         if (busy) return
+        // Drop focus first, so the rest of the Enter key press can't "click" a button on the next step.
+        focusManager.clearFocus(force = true)
         busy = true
         val a = p1.toCharArray()
         scope.launch {
@@ -236,8 +329,6 @@ private fun FakeStep(vault: Vault, next: () -> Unit) {
     }
     if (has) {
         Status(true, tr("Fake PIN is set", "Фалшивият ПИН е зададен"), "")
-        Spacer(Modifier.height(20.dp))
-        PrimaryButton(tr("Next", "Напред"), onClick = next)
         return
     }
     PasscodeField(p1, { p1 = it }, tr("Fake PIN (different from the real one)", "Фалшив ПИН (различен от истинския)"))
@@ -251,15 +342,20 @@ private fun FakeStep(vault: Vault, next: () -> Unit) {
     Text(hint, style = MaterialTheme.typography.labelMedium, color = VD.Amber, modifier = Modifier.fillMaxWidth().padding(top = 6.dp, start = 4.dp))
     Spacer(Modifier.height(12.dp))
     PrimaryButton(tr("Save and continue", "Запази и продължи"), enabled = p1.length >= 4 && p1 == p2, busy = busy, onClick = ::save)
-    TextButton(onClick = next) { Text(tr("Skip", "Пропусни"), color = VD.Muted) }
 }
 
 @Composable
-private fun StepHead(icon: ImageVector, title: String, body: String) {
-    Box(Modifier.size(72.dp).clip(CircleShape).background(VD.Accent.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
+private fun StepHead(icon: ImageVector, title: String, body: String, tag: Tag? = null) {
+    Box(Modifier.size(72.dp).clip(RoundedCornerShape(20.dp)).background(VD.Accent.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
         Icon(icon, null, tint = VD.Accent, modifier = Modifier.size(34.dp))
     }
     Spacer(Modifier.height(20.dp))
+    if (tag != null) {
+        Text(if (tag == Tag.RECOMMENDED) tr("RECOMMENDED", "ПРЕПОРЪЧИТЕЛНО") else tr("OPTIONAL", "ПО ЖЕЛАНИЕ"),
+            style = MaterialTheme.typography.labelSmall, color = if (tag == Tag.RECOMMENDED) VD.Accent else VD.Muted,
+            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(if (tag == Tag.RECOMMENDED) VD.Accent.copy(alpha = 0.12f) else VD.Surface2).padding(horizontal = 10.dp, vertical = 4.dp))
+        Spacer(Modifier.height(10.dp))
+    }
     Text(title, style = MaterialTheme.typography.headlineSmall, color = VD.Text, textAlign = TextAlign.Center)
     Spacer(Modifier.height(10.dp))
     Text(body, style = MaterialTheme.typography.bodyLarge, color = VD.Muted, textAlign = TextAlign.Center)
@@ -300,8 +396,8 @@ private fun Option(title: String, sub: String?, on: Boolean, check: Boolean = fa
 }
 
 @Composable
-private fun Summary(label: String, on: Boolean) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun Summary(label: String, on: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.bodyLarge, color = VD.Text, modifier = Modifier.weight(1f))
         Text(if (on) tr("On", "Включено") else tr("Off", "Изключено"), color = if (on) VD.Accent else VD.Muted, style = MaterialTheme.typography.labelLarge)
     }

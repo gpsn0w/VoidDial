@@ -37,6 +37,10 @@ class Prefs(ctx: Context) {
     var bioOffered by BoolPref("bio_offered", false)
     /** The step-by-step setup is still to be finished (set after the first PIN, or from Settings). */
     var setupPending by BoolPref("setup_pending", false)
+    /** Offer a short note when a call ends (encrypted in the vault). Off unless turned on. */
+    var callNotes by BoolPref("call_notes", false)
+    /** "Remind me" on a missed call: minutes until the reminder (0 = off). */
+    var remindMin by IntPref("remind_min", 0)
     var fakeVoiceText by StrPref("fake_voice_text", "")
     var fakeVoiceFile by StrPref("fake_voice_file", "")
     var ttsVoice by StrPref("tts_voice", "")

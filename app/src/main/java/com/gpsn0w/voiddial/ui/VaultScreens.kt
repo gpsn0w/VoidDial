@@ -231,6 +231,7 @@ private fun LogList(vault: Vault, kinds: Set<LogKind>, icon: ImageVector, emptyT
                 LogKind.INTRUSION -> Triple(Icons.Filled.Warning, VD.Amber, tr("Wrong passcode — decoy shown", "Грешна парола — показана е примамката"))
                 LogKind.WIPE_ARMED -> Triple(Icons.Filled.Warning, VD.Amber, e.note)
                 LogKind.SCREENED -> Triple(VIcons.Voice, VD.Accent, tr("Screened by assistant", "Отговорено от асистента"))
+                LogKind.NOTE -> Triple(VIcons.History, VD.Accent, tr("Note", "Бележка"))
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(40.dp).clip(CircleShape).background(tint.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
@@ -244,7 +245,7 @@ private fun LogList(vault: Vault, kinds: Set<LogKind>, icon: ImageVector, emptyT
                         append(label); append(" · "); append(fmtFull(e.time))
                         if (e.durationSec > 0) append(" · ").append(fmtDuration(e.durationSec))
                     }, style = MaterialTheme.typography.bodyMedium, color = VD.Muted)
-                    if (e.kind == LogKind.SCREENED && e.note.isNotBlank())
+                    if ((e.kind == LogKind.SCREENED || e.kind == LogKind.NOTE) && e.note.isNotBlank())
                         Text("“" + e.note + "”", style = MaterialTheme.typography.bodyMedium, color = VD.Text, modifier = Modifier.padding(top = 4.dp))
                 }
             }

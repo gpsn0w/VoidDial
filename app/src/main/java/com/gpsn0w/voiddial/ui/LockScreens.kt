@@ -322,8 +322,10 @@ fun SetupScreen(vault: Vault, onDone: () -> Unit) {
         p2.isNotEmpty() && p1 != p2 -> tr("PINs don't match", "ПИН-овете не съвпадат")
         else -> " "
     }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     fun create() {
         if (busy) return
+        focusManager.clearFocus(force = true)
         busy = true
         val chars = p1.toCharArray(); p1 = ""; p2 = ""
         scope.launch {

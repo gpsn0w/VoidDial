@@ -47,7 +47,26 @@ class InCallActivity : ComponentActivity() {
                 var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
                 LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(500) } }
 
-                LaunchedEffect(calls.isEmpty()) { if (calls.isEmpty()) { delay(700); finishAndRemoveTask() } }
+                // Optional note after a call that was really talked on (not one the assistant handled).
+                var talkedWith by remember { mutableStateOf<String?>(null) }
+                var noteFor by remember { mutableStateOf<String?>(null) }
+                LaunchedEffect(calls.isEmpty()) {
+                    if (calls.isEmpty()) {
+                        val n = talkedWith
+                        if (n != null && com.gpsn0w.voiddial.core.Prefs(this@InCallActivity).callNotes) noteFor = n
+                        else { delay(700); finishAndRemoveTask() }
+                    }
+                }
+                noteFor?.let { n ->
+                    val (nm, _) = names.getOrPut(n) { resolveName(vault, n) }
+                    com.gpsn0w.voiddial.ui.CallNoteScreen(nm ?: n.ifBlank { tr("Unknown", "Неизвестен") },
+                        onSave = { text ->
+                            if (text.isNotBlank()) vault.appendLog(com.gpsn0w.voiddial.core.PrivateLogEntry(com.gpsn0w.voiddial.core.LogKind.NOTE, n, System.currentTimeMillis(), note = text.trim().take(500)))
+                            finishAndRemoveTask()
+                        },
+                        onSkip = { finishAndRemoveTask() })
+                    return@VoidTheme
+                }
 
                 // Conference members are shown through their conference, not one by one.
                 val top = calls.filter { it.call.parent == null }
@@ -56,6 +75,7 @@ class InCallActivity : ComponentActivity() {
                     ?: top.firstOrNull()
                 val second = top.firstOrNull { it !== cur && it.state != Call.STATE_DISCONNECTED }
                 val number = cur?.number ?: ""
+                LaunchedEffect(cur?.state, number, screening) { if (cur?.state == Call.STATE_ACTIVE && !screening && number.isNotBlank()) talkedWith = number }
                 val (name, isPrivate) = names.getOrPut(number) { resolveName(vault, number) }
                 val status = when (cur?.state) {
                     null, Call.STATE_DISCONNECTED -> tr("Call ended", "Разговорът приключи")

@@ -124,6 +124,15 @@ fun SettingsScreen(vault: Vault, onBack: () -> Unit, onRole: (String) -> Unit) {
                 SettingRow(tr("Speed dial", "Бързи номера"), tr("Hold 2–9 on the keypad to call", "Задръж 2–9 на набора, за да звъннеш")) { dialog = "speed" }
             }
             Card {
+                var notes by remember { mutableStateOf(p.callNotes) }
+                var remind by remember { mutableIntStateOf(p.remindMin) }
+                CardTitle(VIcons.History, tr("Handy extras", "Удобства"), tr("Off unless you turn them on", "Изключени, ако не ги включиш"))
+                Spacer(Modifier.height(8.dp))
+                ToggleRow(tr("Note after a call", "Бележка след разговор"), tr("Write a line or two when a call ends. Encrypted, shown under the call in Recents.", "Като свърши разговорът, пишеш ред-два. Криптирано, вижда се под обаждането в „Последни“."), notes) { notes = it; p.callNotes = it }
+                ChoiceRow(tr("Call-back reminder", "Напомняне за пропуснати"), listOf(0 to tr("Off", "Изключено"), 15 to tr("After 15 minutes", "След 15 минути"), 60 to tr("After 1 hour", "След 1 час"), 180 to tr("After 3 hours", "След 3 часа")), remind,
+                    hint = tr("Adds “Remind me” to the missed-call notification", "Добавя „Напомни ми“ на известието за пропуснато обаждане")) { remind = it; p.remindMin = it }
+            }
+            Card {
                 CardTitle(VIcons.Record, tr("Call recording", "Запис на разговори"), tr("Sealed with your vault's public key, unreadable while locked.", "Криптирани — никой не може да ги чуе, докато VoidDial е заключен."))
                 Spacer(Modifier.height(8.dp))
                 ChoiceRow(tr("Auto-record", "Автоматичен запис"), listOf(0 to tr("Off", "Изключено"), 1 to tr("Private contacts", "Лични контакти"), 2 to tr("All calls", "Всички обаждания")), autoRecord) { autoRecord = it; p.autoRecord = it }

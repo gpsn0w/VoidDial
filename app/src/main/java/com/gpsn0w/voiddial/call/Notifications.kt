@@ -83,7 +83,7 @@ object Notifications {
     const val CH_MISSED = "missed"
     const val ID_MISSED = 45
 
-    fun missed(ctx: Context, count: Int, label: String?, callBack: PendingIntent?, clear: PendingIntent?) {
+    fun missed(ctx: Context, count: Int, label: String?, callBack: PendingIntent?, clear: PendingIntent?, remind: PendingIntent? = null, remindMin: Int = 0) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         if (count <= 0) { nm.cancel(ID_MISSED); return }
         nm.createNotificationChannel(NotificationChannel(CH_MISSED, tr("Missed calls", "Пропуснати обаждания"), NotificationManager.IMPORTANCE_DEFAULT))
@@ -101,9 +101,40 @@ object Notifications {
             .setNumber(count)
         clear?.let { b.setDeleteIntent(it) }
         if (count == 1 && callBack != null) b.addAction(0, tr("Call back", "Обади се"), callBack)
+        if (count == 1 && remind != null) b.addAction(0, tr("Remind me in ${remindText(remindMin)}", "Напомни след ${remindText(remindMin)}"), remind)
         runCatching { nm.notify(ID_MISSED, b.build()) }
     }
     const val ACTION_SHOW_RECENTS = "com.gpsn0w.voiddial.SHOW_RECENTS"
+
+    fun remindText(min: Int) = when {
+        min >= 60 && min % 60 == 0 -> if (min == 60) tr("1 hour", "1 час") else tr("${min / 60} hours", "${min / 60} часа")
+        else -> tr("$min min", "$min мин")
+    }
+
+    // ------------------------------------------------------------------ call-back reminders
+    const val CH_REMIND = "remind"
+
+    /** "Call X back": shown when a reminder set from a missed call is due. */
+    fun reminder(ctx: Context, number: String, label: String) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CH_REMIND, tr("Call-back reminders", "Напомняния за обаждане"), NotificationManager.IMPORTANCE_DEFAULT))
+        val id = 5000 + (number.hashCode() and 0xfff)
+        val call = PendingIntent.getBroadcast(ctx, id,
+            Intent(ctx, CallActionReceiver::class.java).setAction(CallActionReceiver.CALL_BACK).putExtra("n", number).putExtra("nid", id), flags())
+        val open = PendingIntent.getActivity(ctx, 46,
+            Intent(ctx, com.gpsn0w.voiddial.ui.MainActivity::class.java).setAction(ACTION_SHOW_RECENTS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), flags())
+        val b = NotificationCompat.Builder(ctx, CH_REMIND)
+            .setSmallIcon(R.drawable.ic_stat_call)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setColor(0xFF3DDC97.toInt())
+            .setAutoCancel(true)
+            .setContentTitle(tr("Call back $label", "Обади се на $label"))
+            .setContentText(tr("You asked to be reminded about a missed call", "Помоли да ти напомня за пропуснато обаждане"))
+            .setContentIntent(open)
+            .addAction(0, tr("Call", "Обади се"), call)
+        runCatching { nm.notify(id, b.build()) }
+    }
 
     fun screening(ctx: Context, label: String) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
