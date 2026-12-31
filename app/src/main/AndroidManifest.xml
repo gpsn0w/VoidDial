@@ -115,7 +115,9 @@
         <receiver android:name=".fake.FakeCallReceiver" android:exported="false" />
         <receiver android:name=".call.CallActionReceiver" android:exported="false" />
         <!-- Telecom hands the missed-call notification to the default dialer. -->
-        <receiver android:name=".call.MissedCallReceiver" android:exported="true">
+        <!-- Only the system (MODIFY_PHONE_STATE) may send it: no app can fake a missed call with a "call back" number. -->
+        <receiver android:name=".call.MissedCallReceiver" android:exported="true"
+            android:permission="android.permission.MODIFY_PHONE_STATE">
             <intent-filter>
                 <action android:name="android.telecom.action.SHOW_MISSED_CALLS_NOTIFICATION" />
             </intent-filter>

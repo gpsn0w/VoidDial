@@ -66,6 +66,9 @@ class Vault(private val ctx: Context) {
      * so every attempt costs the same and nothing leaks through timing.
      */
     fun unlock(password: CharArray): Mode {
+        // Never wipes, so guessing is slowed instead: after 5 wrong passcodes in a row every try (the real
+        // one too, so timing says nothing) waits 1, 2, 4… up to 30 s. Fingerprint is never slowed.
+        throttleMs(prefs.failed).takeIf { it > 0 }?.let { Thread.sleep(it) }
         if (prefs.wiped || !metaFile.exists()) {
             Crypto.pbkdf2(password, Crypto.random(16)) // equal cost
             Session.enterDecoy(); return Mode.DECOY
@@ -98,6 +101,9 @@ class Vault(private val ctx: Context) {
         Session.enterDecoy()
         return Mode.DECOY
     }
+
+    /** Wait before checking a passcode after [failed] wrong ones in a row. */
+    fun throttleMs(failed: Int): Long = if (failed < 5) 0L else minOf(30_000L, 1000L shl minOf(failed - 5, 5))
 
     // ------------------------------------------------------------------ lock off (user's choice)
     /** Lock protection is off: the vault key is kept under the phone's hardware key (no PIN, no finger). */

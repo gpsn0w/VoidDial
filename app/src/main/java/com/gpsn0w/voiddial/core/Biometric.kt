@@ -69,6 +69,8 @@ object Biometric {
             .setKeySize(256)
             .setUserAuthenticationRequired(true)
             .setInvalidatedByBiometricEnrollment(true)
+        // The key can't be used while the phone itself is locked, even with a finger on the sensor.
+        if (Build.VERSION.SDK_INT >= 28) b.setUnlockedDeviceRequired(true)
         if (Build.VERSION.SDK_INT >= 30) b.setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
         else @Suppress("DEPRECATION") b.setUserAuthenticationValidityDurationSeconds(-1)
         if (strongBox) b.setIsStrongBoxBacked(true)
