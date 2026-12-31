@@ -228,7 +228,11 @@ private fun LogList(vault: Vault, kinds: Set<LogKind>, icon: ImageVector, emptyT
                 LogKind.MISSED -> Triple(VIcons.Missed, VD.Red, tr("Missed", "Пропуснато"))
                 LogKind.REJECTED -> Triple(VIcons.Missed, VD.Red, tr("Declined", "Отказано"))
                 LogKind.BLOCKED -> Triple(VIcons.Block, VD.Red, tr("Blocked", "Блокирано") + " · " + reasonText(e.note))
-                LogKind.INTRUSION -> Triple(Icons.Filled.Warning, VD.Amber, tr("Wrong passcode — decoy shown", "Грешна парола — показана е примамката"))
+                LogKind.INTRUSION -> Triple(Icons.Filled.Warning, VD.Amber, when (e.note) {
+                    "imei" -> tr("*#06# dialed in decoy — shown \"Unavailable\"", "Набрано *#06# в примамката — показано „Недостъпно“")
+                    "imei-locked" -> tr("*#06# dialed while locked — shown \"Unavailable\"", "Набрано *#06# при заключен — показано „Недостъпно“")
+                    else -> tr("Wrong passcode — decoy shown", "Грешна парола — показана е примамката")
+                })
                 LogKind.WIPE_ARMED -> Triple(Icons.Filled.Warning, VD.Amber, e.note)
                 LogKind.SCREENED -> Triple(VIcons.Voice, VD.Accent, tr("Screened by assistant", "Отговорено от асистента"))
                 LogKind.NOTE -> Triple(VIcons.History, VD.Accent, tr("Note", "Бележка"))
@@ -239,7 +243,7 @@ private fun LogList(vault: Vault, kinds: Set<LogKind>, icon: ImageVector, emptyT
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    val title = if (e.kind == LogKind.INTRUSION) tr("Unlock attempt", "Опит за отключване") else names[Crypto.normalize(e.number)] ?: remember(e.number) { Phone.contactName(ctx, e.number) } ?: e.number.ifBlank { tr("Hidden number", "Скрит номер") }
+                    val title = if (e.kind == LogKind.INTRUSION) (if (e.note.startsWith("imei")) tr("Someone tried to see the IMEI", "Опит да се види IMEI") else tr("Unlock attempt", "Опит за отключване")) else names[Crypto.normalize(e.number)] ?: remember(e.number) { Phone.contactName(ctx, e.number) } ?: e.number.ifBlank { tr("Hidden number", "Скрит номер") }
                     Text(title, style = MaterialTheme.typography.titleMedium, color = VD.Text)
                     Text(buildString {
                         append(label); append(" · "); append(fmtFull(e.time))

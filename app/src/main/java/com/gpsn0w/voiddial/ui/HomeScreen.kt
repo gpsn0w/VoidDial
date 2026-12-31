@@ -241,6 +241,19 @@ fun Banner(title: String, body: String, onClick: () -> Unit) {
 @Composable
 private fun KeypadTab(vault: Vault, decoy: Boolean, number: String, refresh: Int, nav: (ContactNav) -> Unit, emergency: Boolean = false, onNumber: (String) -> Unit) {
     val ctx = LocalContext.current
+    // *#06# (IMEI), handled as soon as it is typed, like the stock dialer.
+    var imei by remember { mutableStateOf<ImeiShown?>(null) }
+    LaunchedEffect(number) {
+        if (number.endsWith("*#06#")) {
+            onNumber(number.removeSuffix("*#06#"))
+            imei = if (decoy || emergency) {
+                // Trap: whoever forced the fake PIN (or has the phone locked) gets nothing, and it's written down.
+                vault.appendLog(com.gpsn0w.voiddial.core.PrivateLogEntry(LogKind.INTRUSION, "", System.currentTimeMillis(), note = if (emergency) "imei-locked" else "imei"))
+                ImeiShown.Hidden
+            } else ImeiShown.Real(withContext(Dispatchers.IO) { Imei.read(ctx) })
+        }
+    }
+    imei?.let { ImeiDialog(it) { imei = null } }
     // Everyone the keypad can find: phone contacts + private ones (real vault) or the fake ones (decoy).
     val people by produceState(emptyList<Pair<PhoneContact, Boolean>>(), decoy, refresh, emergency) {
         value = withContext(Dispatchers.IO) {
@@ -624,5 +637,41 @@ fun AddContactDialog(title: String = tr("New private contact", "Нов личе�
         },
         confirmButton = { TextButton(enabled = num.isNotBlank(), onClick = { onSave(name.ifBlank { num }, num) }) { Text(tr("Save", "Запази")) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "Отказ")) } }
+    )
+}
+
+
+sealed class ImeiShown { object Hidden : ImeiShown(); data class Real(val list: List<String>) : ImeiShown() }
+
+object Imei {
+    /** Android 10+ lets only system apps read the IMEI; returns empty when not allowed. */
+    fun read(ctx: android.content.Context): List<String> = runCatching {
+        val tm = ctx.getSystemService(android.telephony.TelephonyManager::class.java)
+        (0 until maxOf(1, tm.activeModemCount)).mapNotNull { runCatching { tm.getImei(it) }.getOrNull()?.takeIf { it.isNotBlank() } }
+    }.getOrDefault(emptyList())
+}
+
+@Composable
+private fun ImeiDialog(s: ImeiShown, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onClose, containerColor = VD.Surface,
+        title = { Text("IMEI") },
+        text = {
+            when (s) {
+                // Looks like an ordinary phone with no IMEI to show. Nothing fake is invented.
+                ImeiShown.Hidden -> Text(tr("Unavailable", "Недостъпно"))
+                is ImeiShown.Real -> if (s.list.isNotEmpty()) Column { s.list.forEachIndexed { i, v -> Text((if (s.list.size > 1) "SIM ${i + 1}: " else "") + v, style = MaterialTheme.typography.titleMedium) } }
+                    else Text(tr("Android doesn't let apps read the IMEI. You can see it in the phone's settings: About phone.",
+                        "Android не позволява на приложенията да четат IMEI. Виж го в настройките на телефона: „Всичко за телефона“."))
+            }
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text("OK") } },
+        dismissButton = if (s is ImeiShown.Real && s.list.isEmpty()) { {
+            TextButton(onClick = {
+                onClose()
+                runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_DEVICE_INFO_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }) { Text(tr("Open", "Отвори")) }
+        } } else null
     )
 }
