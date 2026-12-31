@@ -659,8 +659,9 @@ private fun ImeiDialog(s: ImeiShown, onClose: () -> Unit) {
         title = { Text("IMEI") },
         text = {
             when (s) {
-                // Looks like an ordinary phone with no IMEI to show. Nothing fake is invented.
-                ImeiShown.Hidden -> Text(tr("Unavailable", "Недостъпно"))
+                // The "null IMEI" a phone shows when it has none: obviously not a real number, so it
+                // can't pass for another phone's identity, but gives nothing away either.
+                ImeiShown.Hidden -> Text("000000000000000", style = MaterialTheme.typography.titleMedium)
                 is ImeiShown.Real -> if (s.list.isNotEmpty()) Column { s.list.forEachIndexed { i, v -> Text((if (s.list.size > 1) "SIM ${i + 1}: " else "") + v, style = MaterialTheme.typography.titleMedium) } }
                     else Text(tr("Android doesn't let apps read the IMEI. You can see it in the phone's settings: About phone.",
                         "Android не позволява на приложенията да четат IMEI. Виж го в настройките на телефона: „Всичко за телефона“."))

@@ -19,8 +19,8 @@ android {
     applicationId = "com.gpsn0w.voiddial"
     minSdk = 29
     targetSdk = 36
-    versionCode = 30
-    versionName = "0.15.0"
+    versionCode = 31
+    versionName = "0.15.1"
     // Phones only: ML Kit's translator is a 16 MB native library per ABI; x86 builds would add 35 MB.
     ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
   }

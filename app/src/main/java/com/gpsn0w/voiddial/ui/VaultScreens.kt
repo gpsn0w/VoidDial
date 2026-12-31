@@ -229,8 +229,8 @@ private fun LogList(vault: Vault, kinds: Set<LogKind>, icon: ImageVector, emptyT
                 LogKind.REJECTED -> Triple(VIcons.Missed, VD.Red, tr("Declined", "Отказано"))
                 LogKind.BLOCKED -> Triple(VIcons.Block, VD.Red, tr("Blocked", "Блокирано") + " · " + reasonText(e.note))
                 LogKind.INTRUSION -> Triple(Icons.Filled.Warning, VD.Amber, when (e.note) {
-                    "imei" -> tr("*#06# dialed in decoy — shown \"Unavailable\"", "Набрано *#06# в примамката — показано „Недостъпно“")
-                    "imei-locked" -> tr("*#06# dialed while locked — shown \"Unavailable\"", "Набрано *#06# при заключен — показано „Недостъпно“")
+                    "imei" -> tr("*#06# dialed in decoy — shown zeros", "Набрано *#06# в примамката — показани нули")
+                    "imei-locked" -> tr("*#06# dialed while locked — shown zeros", "Набрано *#06# при заключен — показани нули")
                     else -> tr("Wrong passcode — decoy shown", "Грешна парола — показана е примамката")
                 })
                 LogKind.WIPE_ARMED -> Triple(Icons.Filled.Warning, VD.Amber, e.note)
